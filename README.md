@@ -9,7 +9,7 @@ Orqlet is a planned lightweight, cloud-agnostic agent distribution composed of s
 - KISS and YAGNI: keep the composition simple; add capabilities only when needed.
 - OSS first: prefer upstream products, images and native configuration over custom code.
 - Cloud agnostic: target Docker and Kubernetes without mandatory proprietary cloud services.
-- Protocol native: external application communication exclusively through MCP and A2A.
+- Protocol native: external application and agent communication exclusively through MCP and A2A; optional authenticated human administration is a separate management-plane exception.
 - Isolated execution, least privilege and reproducible deployments.
 
 ## Target architecture
@@ -19,7 +19,7 @@ The proposed design is workflow-first: deterministic orchestration manages execu
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/architecture-light.svg">
-  <img alt="Orqlet workflow-first architecture and A2A and MCP protocol boundaries" src="docs/diagrams/architecture-light.svg">
+  <img alt="Orqlet workflow-first architecture, A2A and MCP protocol boundaries, and optional Dagu Web UI" src="docs/diagrams/architecture-light.svg">
 </picture>
 
 - **Inbound A2A:** the agent interface for conversation, task delegation and results.
@@ -27,7 +27,15 @@ The proposed design is workflow-first: deterministic orchestration manages execu
 - **Internal MCP gateway:** mediates access to external capabilities for workflows and agent subprocesses, including multiple upstream MCP gateways.
 - **Outbound A2A (optional):** delegates objectives to remote agents.
 
-Docker or Kubernetes manages the deployment lifecycle. No separate management API or custom UI is planned.
+- **Dagu Web UI (optional):** native human administration over HTTPS, separate from the A2A and MCP application interfaces.
+
+### Optional human administration
+
+If Dagu is selected, its [native Web UI](https://docs.dagu.sh/overview/web-ui) may be exposed explicitly for authorized administrators to maintain workflow definitions and schedules, inspect execution history and logs, start or retry runs, and manage runtime profiles and [secret references](https://docs.dagu.sh/web-ui/secrets), including creating and rotating Dagu-managed secrets where supported. External secret stores remain managed through their own authorized mechanisms.
+
+The UI is private by default and is not required for agent execution. Enable access only when needed, with authentication, appropriate role-based permissions, HTTPS and restricted administrative network access. Do not expose the UI or its underlying administrative API to ordinary agent callers. This is an explicit management-plane exception to the MCP/A2A-only application boundary; it must not provide a bypass for agent subprocesses.
+
+Docker or Kubernetes manages the deployment lifecycle. Reuse Dagu's native UI rather than building a custom UI or management API.
 
 ## Message execution
 
@@ -51,7 +59,7 @@ A2A protocol handling must not require an LLM. If the model is unavailable, reas
   <img alt="Graceful degradation during LLM and workflow engine outages" src="docs/diagrams/resilience-light.svg">
 </picture>
 
-Independent A2A responsiveness during workflow engine failure requires a separate failure boundary. Native A2A support, durable state, retry behavior and MCP-mediated model access must be validated against the selected OSS products.
+Independent A2A responsiveness during workflow engine failure requires a separate failure boundary. The optional Dagu Web UI depends on its server and is not an independent availability mechanism. Native A2A support, durable state, retry behavior and MCP-mediated model access must be validated against the selected OSS products.
 
 ## Project status
 
