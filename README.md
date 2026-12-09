@@ -8,6 +8,7 @@ Orqlet is a planned lightweight, cloud-agnostic agent distribution composed of s
 
 - KISS and YAGNI: keep the composition simple; add capabilities only when needed.
 - OSS first: prefer upstream products, images and native configuration over custom code.
+- GitOps: each Orqlet is driven by a version-controlled agent definition; Git is the source of truth for desired configuration.
 - Cloud agnostic: target Docker and Kubernetes without mandatory proprietary cloud services.
 - Protocol native: external application and agent communication exclusively through MCP and A2A; optional authenticated human administration is a separate management-plane exception.
 - Isolated execution, least privilege and reproducible deployments.
@@ -44,7 +45,7 @@ Orqlet can operate independently or as one of many autonomous execution units co
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fleet-dark.svg">
   <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/fleet-light.svg">
-  <img alt="Optional Agentiplex or Temporal orchestration layer coordinating multiple independent Orqlet instances through A2A" src="docs/diagrams/fleet-light.svg">
+  <img alt="Optional durable A2A fleet orchestration with a GitOps-managed agent repository for each independent Orqlet instance" src="docs/diagrams/fleet-light.svg">
 </picture>
 
 - **[Agentiplex](https://github.com/tbrandenburg/agentiplex):** durable agent middleware for discovery, messaging, shared coordination state and collaboration between independent agents.
@@ -55,6 +56,16 @@ Orqlet can operate independently or as one of many autonomous execution units co
 The external layer owns cross-agent coordination; each Orqlet owns local execution. Persist task identifiers and correlate retries with existing tasks to avoid duplicate side effects. Durable messaging or workflow replay alone does not guarantee exactly-once execution. Docker or Kubernetes remains responsible for infrastructure lifecycle management.
 
 Agentiplex and Temporal are illustrative alternatives, not required dependencies. Their integration with Orqlet is a target design, not an implemented or validated deployment.
+
+### GitOps: agent-in-a-repository
+
+Each Orqlet is driven by a declarative, version-controlled agent repository that defines its desired behavior and configuration independently of the runtime distribution. Different instances can use different repositories or pinned revisions of a shared definition.
+
+An agent repository may contain identity and role instructions, skills, prompts, workflow definitions, subagent definitions, MCP gateway configuration, execution policies, model configuration and references to secrets. Actual secret values and mutable execution state remain outside Git. The agent definition repository is distinct from repositories the agent works on as part of engineering tasks.
+
+An external GitOps deployment mechanism reconciles approved Git revisions into each Orqlet's runtime configuration, using standard Docker or Kubernetes mechanisms. Record the applied revision for reproducibility and rollback. Repository synchronization belongs to the management plane; it does not grant agent subprocesses direct Git or network access. Runtime changes made through the optional administrative UI should be reflected in Git before becoming lasting desired configuration.
+
+**A2A delegates work; GitOps defines the agent; MCP provides capabilities.** The durable fleet coordination layer remains independent of the GitOps mechanism. No particular repository schema, reconciler or additional infrastructure is prescribed until needed.
 
 ## Message execution
 
