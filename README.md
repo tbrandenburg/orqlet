@@ -37,6 +37,25 @@ The UI is private by default and is not required for agent execution. Enable acc
 
 Docker or Kubernetes manages the deployment lifecycle. Reuse Dagu's native UI rather than building a custom UI or management API.
 
+## Fleet orchestration
+
+Orqlet can operate independently or as one of many autonomous execution units coordinated by an optional external durable layer.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fleet-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/fleet-light.svg">
+  <img alt="Optional Agentiplex or Temporal orchestration layer coordinating multiple independent Orqlet instances through A2A" src="docs/diagrams/fleet-light.svg">
+</picture>
+
+- **[Agentiplex](https://github.com/tbrandenburg/agentiplex):** durable agent middleware for discovery, messaging, shared coordination state and collaboration between independent agents.
+- **[Temporal](https://temporal.io/) or an equivalent durable workflow engine:** cross-Orqlet process orchestration, timers, retries and recovery through A2A client activities or an appropriate adapter.
+- **A2A:** the boundary for skill discovery, delegation, task status, cancellation and result retrieval. The upper layer does not need access to Orqlet's internal workflow engine, MCP gateway or administrative UI.
+- **Each Orqlet:** owns local execution, agent reasoning, deterministic build/test steps, task state and mediated access to its MCP capabilities.
+
+The external layer owns cross-agent coordination; each Orqlet owns local execution. Persist task identifiers and correlate retries with existing tasks to avoid duplicate side effects. Durable messaging or workflow replay alone does not guarantee exactly-once execution. Docker or Kubernetes remains responsible for infrastructure lifecycle management.
+
+Agentiplex and Temporal are illustrative alternatives, not required dependencies. Their integration with Orqlet is a target design, not an implemented or validated deployment.
+
 ## Message execution
 
 An A2A message starts a workflow. The main agent reasons within the workflow, subagents are invoked as needed, and deterministic steps verify results. The workflow persists the final response and artifacts before reporting completion. Explicit build and test workflows do not require a model; final LLM synthesis is optional when structured results suffice.
