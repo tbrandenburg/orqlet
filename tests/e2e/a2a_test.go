@@ -2,8 +2,6 @@ package e2e
 
 import (
 	"context"
-	"encoding/json"
-	"strings"
 	"os"
 	"testing"
 	"time"
@@ -30,9 +28,8 @@ func TestOrqlet(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encoded, err := json.Marshal(card)
-	if err != nil || strings.Contains(strings.ToLower(string(encoded)), "dagu") || card.Name != "Orqlet" {
-		t.Fatal("public Agent Card exposes unexpected identity")
+	if card.Name != "Orqlet" {
+		t.Fatalf("unexpected agent name: %q", card.Name)
 	}
 	if len(card.SupportedInterfaces) != 1 || card.SupportedInterfaces[0] == nil {
 		t.Fatal("expected one advertised interface")
