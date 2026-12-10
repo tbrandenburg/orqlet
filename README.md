@@ -15,7 +15,7 @@ Orqlet is a planned lightweight, cloud-agnostic agent distribution composed of s
 
 ## Target architecture
 
-The proposed design is workflow-first: deterministic orchestration manages execution state, retries and verification; the main agent and subagents provide probabilistic reasoning when needed. Dagu is a candidate workflow engine, not a selected dependency.
+The proposed design is workflow-first: deterministic orchestration manages execution state, retries and verification; the main agent and subagents provide probabilistic reasoning when needed. The initial proof of concept uses Dagu as its workflow engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
@@ -93,7 +93,24 @@ Independent A2A responsiveness during workflow engine failure requires a separat
 
 ## Project status
 
-Early-stage planning. Docker Compose is the initial deployment target. `compose.yaml` is intentionally empty until OSS components are selected; there are no services to deploy yet. The diagrams describe target behavior, not implemented functionality.
+Early-stage proof of concept: one Dagu container, a dummy echo workflow published through native A2A 1.0, and the native UI. The diagrams describe target behavior beyond this minimal deployment.
+
+### Run locally
+
+```sh
+docker compose up --build -d
+```
+
+Open http://127.0.0.1:8080 to create the administrator and an A2A-only service-account API key (operator role). The A2A endpoint is `http://127.0.0.1:8080/a2a/agents/orqlet`; append `/.well-known/agent-card.json` for authenticated discovery. Both interfaces share the upstream HTTP listener, bound to localhost for this proof of concept.
+
+CI builds the pinned Dagu main revision, starts the Compose service with fresh state, provisions temporary credentials and uses the official [A2A Go SDK](https://github.com/a2aproject/a2a-go) to discover the agent, submit a message, poll the task and verify its output artifact. To run the same test locally after creating a key:
+
+```sh
+cd tests/e2e
+ORQLET_API_KEY=your-key go test -mod=mod -v -count=1 .
+```
+
+No LLM, MCP gateway, proxy, or custom server is required. A deployment requiring separate network access for the UI must enforce that boundary separately.
 
 ## License
 
