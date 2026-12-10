@@ -1,0 +1,98 @@
+name: Verify
+
+on:
+  workflow_call:
+    inputs:
+      publish:
+        type: boolean
+        default: false
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      ORQLET_VERSION: "${{ inputs.publish && github.ref_name || 'dev' }}"
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: Validate release tag
+        if: inputs.publish
+        run: |
+          [[ "$GITHUB_REF" == refs/tags/* && "$ORQLET_VERSION" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          git merge-base --is-ancestor HEAD origin/main
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: Build Orqlet image
+        run: docker compose build
+
+      - name: Start Orqlet using deployment manifest
+        run: docker compose -f compose.yaml up --no-build --pull never -d
+
+      - name: Bootstrap temporary protocol credentials
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:8080
+          curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL "$base/" >/dev/null
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          admin=$(curl -fsS -H 'Content-Type: application/json' \
+            -d "$(jq -nc --arg password "$password" '{username:"admin",password:$password}')" \
+            "$base/api/v1/auth/setup" | jq -er '.token')
+          echo "::add-mask::$admin"
+          create_key() {
+            local name=$1 role=$2 surface=$3 key
+            key=$(curl -fsS -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' \
+              -d "$(jq -nc --arg name "$name" --arg role "$role" --arg surface "$surface" \
+                '{name:$name,role:$role,allowedSurfaces:[$surface],attributionClass:"service_account",serviceAccountName:$name}')" \
+              "$base/api/v1/api-keys" | jq -er '.key')
+            printf '%s' "$key"
+          }
+          a2a=$(create_key ci-a2a operator a2a)
+          mcp=$(create_key ci-mcp viewer mcp)
+          echo "::add-mask::$a2a"
+          echo "::add-mask::$mcp"
+          echo "ORQLET_API_KEY=$a2a" >> "$GITHUB_ENV"
+          echo "ORQLET_MCP_KEY=$mcp" >> "$GITHUB_ENV"
+
+      - name: Test native A2A and MCP using official Go SDKs
+        run: go test -mod=mod -v -count=1 -timeout=3m ./tests/e2e
+
+      - name: Publish tested Orqlet image
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION"
+
+      - name: Create GitHub release
+        if: inputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          bundle=$(mktemp -d)
+          cp -r compose.yaml dags LICENSE "$bundle/"
+          printf 'ORQLET_VERSION=%s\n' "$ORQLET_VERSION" > "$bundle/.env"
+          tar -czf "orqlet-$ORQLET_VERSION.tar.gz" -C "$bundle" .
+          revision=d05c221d143f5a0e4846598532d35e8ef1ea5cff
+          curl -fsSL "https://github.com/dagucloud/dagu/archive/$revision.tar.gz" -o upstream-source.tar.gz
+          gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" upstream-source.tar.gz \
+            --verify-tag --generate-notes --title "Orqlet $ORQLET_VERSION" \
+            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Built from unmodified upstream source at https://github.com/dagucloud/dagu/tree/$revision (GPL-3.0-or-later); source archive attached."
+
+      - name: Container logs
+        if: failure()
+        run: docker compose logs --no-color
+
+      - name: Cleanup
+        if: always()
+        run: docker compose down -v

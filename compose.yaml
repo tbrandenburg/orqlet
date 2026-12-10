@@ -1,3 +1,22 @@
 name: orqlet
 
-services: {}
+services:
+  orqlet:
+    image: ghcr.io/tbrandenburg/orqlet:${ORQLET_VERSION:-dev}
+    restart: unless-stopped
+    ports:
+      - "${ORQLET_BIND:-127.0.0.1}:8080:8080"
+    environment:
+      DAGU_HOST: "0.0.0.0"
+      DAGU_PORT: "8080"
+      DAGU_AUTH_MODE: builtin
+      DAGU_A2A_ENABLED: "true"
+      DAGU_PUBLIC_URL: "${ORQLET_URL:-http://127.0.0.1:8080}"
+      DAGU_DAGS_DIR: /var/lib/dagu/dags
+      DAGU_WIKI_DIR: /var/lib/dagu/wiki
+    volumes:
+      - orqlet-data:/var/lib/dagu
+      - ./dags:/var/lib/dagu/dags:ro
+
+volumes:
+  orqlet-data:

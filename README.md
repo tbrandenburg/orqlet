@@ -15,7 +15,7 @@ Orqlet is a planned lightweight, cloud-agnostic agent distribution composed of s
 
 ## Target architecture
 
-The proposed design is workflow-first: deterministic orchestration manages execution state, retries and verification; the main agent and subagents provide probabilistic reasoning when needed. Dagu is a candidate workflow engine, not a selected dependency.
+The proposed design is workflow-first: deterministic orchestration manages execution state, retries and verification; the main agent and subagents provide probabilistic reasoning when needed. The initial proof of concept uses Dagu as its workflow engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
@@ -24,7 +24,7 @@ The proposed design is workflow-first: deterministic orchestration manages execu
 </picture>
 
 - **Inbound A2A:** the agent interface for conversation, task delegation and results.
-- **Inbound MCP (optional):** a separate, deterministic operations interface, initially read-only if needed. Avoid duplicating A2A task operations.
+- **Inbound MCP:** a deterministic, read-only operations interface in the initial deployment. The public contract uses Orqlet or generic names rather than engine-specific tools or resource URIs. Avoid duplicating A2A task operations.
 - **Internal MCP gateway:** mediates access to external capabilities for workflows and agent subprocesses, including multiple upstream MCP gateways.
 - **Outbound A2A (optional):** delegates objectives to remote agents.
 
@@ -93,7 +93,58 @@ Independent A2A responsiveness during workflow engine failure requires a separat
 
 ## Project status
 
-Early-stage planning. Docker Compose is the initial deployment target. `compose.yaml` is intentionally empty until OSS components are selected; there are no services to deploy yet. The diagrams describe target behavior, not implemented functionality.
+Early-stage proof of concept: one Orqlet container built from pinned upstream Dagu main, a dummy echo workflow and native A2A 1.0, MCP and UI. No custom gateway, proxy, LLM or application server.
+
+### Run locally
+
+```sh
+docker compose up --build -d
+```
+
+All native interfaces share the Orqlet HTTP listener:
+
+| Surface | Endpoint |
+| --- | --- |
+| UI / administration | `http://127.0.0.1:8080/` |
+| A2A 1.0 | `http://127.0.0.1:8080/a2a/agents/orqlet` |
+| Agent Card | `http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json` |
+| MCP (Streamable HTTP) | `http://127.0.0.1:8080/mcp` |
+
+Open the UI to create the administrator and scoped service-account API keys: A2A-only with the operator role, MCP-only with the viewer role for read-only access. Use native credentials, metadata and tool names unchanged. The native MCP server supports its full tool catalog subject to credential permissions.
+
+The listener binds to localhost by default. To expose it on another network, set `ORQLET_BIND` and `ORQLET_URL` (the reachable origin used in the Agent Card), terminate HTTPS at the deployment boundary, and restrict UI and REST access there if required. The single listener does not isolate the UI from protocol clients at the network level. Do not send bearer credentials over untrusted cleartext connections.
+
+CI builds the pinned upstream image, starts the Compose deployment with fresh state, provisions temporary scoped credentials, and uses the official [A2A Go SDK](https://github.com/a2aproject/a2a-go) and [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) to test agent discovery, message submission, task completion, workflow listing and credential scope isolation. To run the same tests locally:
+
+```sh
+ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
+```
+
+Go is only used for tests; all runtime functionality comes from upstream.
+
+## Versioning and releases
+
+Git tags are the single source of release versions. After CI is green and the PR is merged:
+
+```sh
+git checkout main
+git pull --ff-only
+git tag -a v0.1.0 -m "Orqlet v0.1.0"
+git push origin v0.1.0
+```
+
+Stable SemVer tags trigger the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 image to GHCR: `ghcr.io/tbrandenburg/orqlet:v0.1.0`.
+
+It then creates a GitHub Release with generated notes, upstream source and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows and a non-secret version setting). Extract the bundle and run:
+
+```sh
+docker compose pull
+docker compose up -d
+```
+
+No local builds are required for released images. The GHCR package must be public for anonymous pulls, or users must authenticate to GHCR. Source checkouts include `compose.override.yaml` for local builds; release bundles omit it. Orqlet's release version is the image tag; upstream protocol metadata remains unchanged. No mutable latest alias or release framework.
+
+The image redistributes unmodified upstream Dagu under GPL-3.0-or-later; its source archive and exact revision accompany the release. Orqlet's MIT license does not replace upstream licenses. Review corresponding-source and third-party notice obligations before distribution.
 
 ## License
 
