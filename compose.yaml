@@ -2,7 +2,9 @@ name: orqlet
 
 services:
   engine:
-    image: ghcr.io/tbrandenburg/orqlet-engine:${ORQLET_VERSION:-dev}
+    image: dagu:main-d05c221
+    build:
+      context: https://github.com/dagucloud/dagu.git#d05c221d143f5a0e4846598532d35e8ef1ea5cff
     restart: unless-stopped
     ports:
       - "127.0.0.1:8081:8080"
@@ -13,6 +15,7 @@ services:
       DAGU_A2A_ENABLED: "true"
       DAGU_PUBLIC_URL: "${ORQLET_URL:-http://127.0.0.1:8080}"
       DAGU_DAGS_DIR: /var/lib/dagu/dags
+      DAGU_WIKI_DIR: /var/lib/dagu/wiki
     volumes:
       - orqlet-data:/var/lib/dagu
       - ./dags:/var/lib/dagu/dags:ro
