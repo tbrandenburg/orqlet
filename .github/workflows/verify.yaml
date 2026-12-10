@@ -29,7 +29,7 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Build release-compatible images
+      - name: Build Orqlet image
         run: docker compose build
 
       - name: Start Orqlet using deployment manifest
@@ -38,8 +38,8 @@ jobs:
       - name: Bootstrap temporary protocol credentials
         run: |
           set -euo pipefail
-          base=http://127.0.0.1:8081
-          curl --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 -fsSL "$base/" >/dev/null
+          base=http://127.0.0.1:8080
+          curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL "$base/" >/dev/null
           password=$(openssl rand -hex 24)
           echo "::add-mask::$password"
           admin=$(curl -fsS -H 'Content-Type: application/json' \
@@ -52,9 +52,7 @@ jobs:
               -d "$(jq -nc --arg name "$name" --arg role "$role" --arg surface "$surface" \
                 '{name:$name,role:$role,allowedSurfaces:[$surface],attributionClass:"service_account",serviceAccountName:$name}')" \
               "$base/api/v1/api-keys" | jq -er '.key')
-            [[ "$key" == dagu_* ]]
-            echo "::add-mask::$key" >&2
-            printf 'orqlet_%s' "${key#dagu_}"
+            printf '%s' "$key"
           }
           a2a=$(create_key ci-a2a operator a2a)
           mcp=$(create_key ci-mcp viewer mcp)
@@ -63,7 +61,7 @@ jobs:
           echo "ORQLET_API_KEY=$a2a" >> "$GITHUB_ENV"
           echo "ORQLET_MCP_KEY=$mcp" >> "$GITHUB_ENV"
 
-      - name: Test public A2A and MCP using official Go SDKs
+      - name: Test native A2A and MCP using official Go SDKs
         run: go test -mod=mod -v -count=1 -timeout=3m ./tests/e2e
 
       - name: Publish tested Orqlet image
@@ -86,9 +84,10 @@ jobs:
           printf 'ORQLET_VERSION=%s\n' "$ORQLET_VERSION" > "$bundle/.env"
           tar -czf "orqlet-$ORQLET_VERSION.tar.gz" -C "$bundle" .
           revision=d05c221d143f5a0e4846598532d35e8ef1ea5cff
-          gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" \
+          curl -fsSL "https://github.com/dagucloud/dagu/archive/$revision.tar.gz" -o upstream-source.tar.gz
+          gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" upstream-source.tar.gz \
             --verify-tag --generate-notes --title "Orqlet $ORQLET_VERSION" \
-            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. The deployment builds the unmodified upstream engine locally from https://github.com/dagucloud/dagu/tree/$revision (GPL-3.0-or-later)."
+            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Built from unmodified upstream source at https://github.com/dagucloud/dagu/tree/$revision (GPL-3.0-or-later); source archive attached."
 
       - name: Container logs
         if: failure()
