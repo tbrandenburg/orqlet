@@ -66,7 +66,7 @@ jobs:
       - name: Test public A2A and MCP using official Go SDKs
         run: go test -mod=mod -v -count=1 -timeout=3m ./tests/e2e
 
-      - name: Publish tested images
+      - name: Publish tested Orqlet image
         if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -74,7 +74,6 @@ jobs:
           set -euo pipefail
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker push "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION"
-          docker push "ghcr.io/tbrandenburg/orqlet-engine:$ORQLET_VERSION"
 
       - name: Create GitHub release
         if: inputs.publish
@@ -87,10 +86,9 @@ jobs:
           printf 'ORQLET_VERSION=%s\n' "$ORQLET_VERSION" > "$bundle/.env"
           tar -czf "orqlet-$ORQLET_VERSION.tar.gz" -C "$bundle" .
           revision=d05c221d143f5a0e4846598532d35e8ef1ea5cff
-          curl -fsSL "https://github.com/dagucloud/dagu/archive/$revision.tar.gz" -o engine-source.tar.gz
-          gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" engine-source.tar.gz \
+          gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" \
             --verify-tag --generate-notes --title "Orqlet $ORQLET_VERSION" \
-            --notes "Linux/amd64 images: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION and ghcr.io/tbrandenburg/orqlet-engine:$ORQLET_VERSION. Upstream engine source (GPL-3.0-or-later): https://github.com/dagucloud/dagu/tree/$revision (source archive attached)."
+            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. The deployment builds the unmodified upstream engine locally from https://github.com/dagucloud/dagu/tree/$revision (GPL-3.0-or-later)."
 
       - name: Container logs
         if: failure()
