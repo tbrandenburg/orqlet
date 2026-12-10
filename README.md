@@ -24,7 +24,7 @@ The proposed design is workflow-first: deterministic orchestration manages execu
 </picture>
 
 - **Inbound A2A:** the agent interface for conversation, task delegation and results.
-- **Inbound MCP (optional):** a separate, deterministic operations interface, initially read-only if needed. Avoid duplicating A2A task operations.
+- **Inbound MCP:** a deterministic, read-only operations interface in the initial deployment. The public contract uses Orqlet or generic names rather than engine-specific tools or resource URIs. Avoid duplicating A2A task operations.
 - **Internal MCP gateway:** mediates access to external capabilities for workflows and agent subprocesses, including multiple upstream MCP gateways.
 - **Outbound A2A (optional):** delegates objectives to remote agents.
 
@@ -93,7 +93,7 @@ Independent A2A responsiveness during workflow engine failure requires a separat
 
 ## Project status
 
-Early-stage proof of concept: one Dagu container, a dummy echo workflow published through native A2A 1.0, and the native UI. The diagrams describe target behavior beyond this minimal deployment.
+Early-stage proof of concept: an upstream Dagu container, a dummy echo workflow published through native A2A 1.0, and a small Orqlet protocol boundary. The native UI and REST API are management-plane only. The diagrams describe target behavior beyond this minimal deployment.
 
 ### Run locally
 
@@ -101,16 +101,28 @@ Early-stage proof of concept: one Dagu container, a dummy echo workflow publishe
 docker compose up --build -d
 ```
 
-Open http://127.0.0.1:8080 to create the administrator and an A2A-only service-account API key (operator role). The A2A endpoint is `http://127.0.0.1:8080/a2a/agents/orqlet`; append `/.well-known/agent-card.json` for authenticated discovery. Both interfaces share the upstream HTTP listener, bound to localhost for this proof of concept.
+| Surface | Endpoint |
+| --- | --- |
+| Public A2A 1.0 | `http://127.0.0.1:8080/a2a/agents/orqlet` |
+| Public Agent Card | `http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json` |
+| Public MCP (Streamable HTTP) | `http://127.0.0.1:8080/mcp` |
+| Private native administration | `http://127.0.0.1:8081/` |
 
-CI builds the pinned Dagu main revision, starts the Compose service with fresh state, provisions temporary credentials and uses the official [A2A Go SDK](https://github.com/a2aproject/a2a-go) to discover the agent, submit a message, poll the task and verify its output artifact. To run the same test locally after creating a key:
+Open the private administration interface to create the administrator and two service-account API keys: A2A-only with the operator role, and MCP-only with the viewer role. For public clients, replace the engine-issued `dagu_` prefix with `orqlet_`, keeping the secret suffix unchanged. The boundary converts the prefix internally; the engine still authenticates and authorizes every request. Never publish the keys.
+
+The public MCP server identifies itself as `orqlet` and initially exposes only `list_workflows`, a read-only projection of the native MCP workflow-list operation. It returns names and suspension state, not engine URIs, internal references, schemas, logs, or administrative tools. The public A2A Agent Card uses a generic Bearer scheme and omits the engine-specific optional extension; task artifacts are passed through unchanged. The public listener does not route the native UI or REST API.
+
+The boundary decouples public protocol names from implementation details; it is not a guarantee of implementation anonymity, and arbitrary workflow outputs or names could disclose the engine. Upstream attribution and licenses remain intact.
+
+Both listeners bind to localhost by default. To expose the application interfaces on another network, set `ORQLET_BIND` and `ORQLET_URL` (the externally reachable origin used in the Agent Card), and terminate HTTPS at the deployment boundary. Keep port 8081 private. Do not expose cleartext bearer credentials over an untrusted network.
+
+CI builds the pinned engine and boundary, starts the Compose deployment with fresh state, provisions temporary scoped credentials, and uses the official [A2A Go SDK](https://github.com/a2aproject/a2a-go) and [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) to test discovery, message submission, task completion, workflow listing, public identity and protocol isolation. To run the same tests locally:
 
 ```sh
-cd tests/e2e
-ORQLET_API_KEY=your-key go test -mod=mod -v -count=1 .
+ORQLET_API_KEY=orqlet_... ORQLET_MCP_KEY=orqlet_... go test -mod=mod -v -count=1 ./tests/e2e
 ```
 
-No LLM, MCP gateway, proxy, or custom server is required. A deployment requiring separate network access for the UI must enforce that boundary separately.
+No LLM, external database, orchestration service, or generic MCP gateway is required. Add public operations only as concrete requirements arise.
 
 ## License
 
