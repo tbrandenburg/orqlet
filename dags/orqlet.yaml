@@ -10,6 +10,7 @@ outputs:
 
 steps:
   - id: reply
-    run: printf 'answer=Orqlet received: %s\n' "$PROMPT" >> "$DAGU_OUTPUT_FILE"
+    run: |
+      printf 'answer=Orqlet received: %s\n' "$PROMPT" >> "$DAGU_OUTPUT_FILE"
     outputs:
       - name: answer
