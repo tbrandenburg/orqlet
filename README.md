@@ -93,7 +93,7 @@ Independent A2A responsiveness during workflow engine failure requires a separat
 
 ## Project status
 
-Early-stage proof of concept: an upstream Dagu container, a dummy echo workflow published through native A2A 1.0, and a small Orqlet protocol boundary. The native UI and REST API are management-plane only. The diagrams describe target behavior beyond this minimal deployment.
+Early-stage proof of concept: one Orqlet container built from pinned upstream Dagu main, a dummy echo workflow and native A2A 1.0, MCP and UI. No custom gateway, proxy, LLM or application server.
 
 ### Run locally
 
@@ -101,32 +101,30 @@ Early-stage proof of concept: an upstream Dagu container, a dummy echo workflow 
 docker compose up --build -d
 ```
 
+All native interfaces share the Orqlet HTTP listener:
+
 | Surface | Endpoint |
 | --- | --- |
-| Public A2A 1.0 | `http://127.0.0.1:8080/a2a/agents/orqlet` |
-| Public Agent Card | `http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json` |
-| Public MCP (Streamable HTTP) | `http://127.0.0.1:8080/mcp` |
-| Private native administration | `http://127.0.0.1:8081/` |
+| UI / administration | `http://127.0.0.1:8080/` |
+| A2A 1.0 | `http://127.0.0.1:8080/a2a/agents/orqlet` |
+| Agent Card | `http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json` |
+| MCP (Streamable HTTP) | `http://127.0.0.1:8080/mcp` |
 
-Open the private administration interface to create the administrator and two service-account API keys: A2A-only with the operator role, and MCP-only with the viewer role. For public clients, replace the engine-issued `dagu_` prefix with `orqlet_`, keeping the secret suffix unchanged. The boundary converts the prefix internally; the engine still authenticates and authorizes every request. Never publish the keys.
+Open the UI to create the administrator and scoped service-account API keys: A2A-only with the operator role, MCP-only with the viewer role for read-only access. Use native credentials, metadata and tool names unchanged. The native MCP server supports its full tool catalog subject to credential permissions.
 
-The public MCP server identifies itself as `orqlet` and initially exposes only `list_workflows`, a read-only projection of the native MCP workflow-list operation. It returns names and suspension state, not engine URIs, internal references, schemas, logs, or administrative tools. The public A2A Agent Card uses a generic Bearer scheme and omits the engine-specific optional extension; task artifacts are passed through unchanged. The public listener does not route the native UI or REST API.
+The listener binds to localhost by default. To expose it on another network, set `ORQLET_BIND` and `ORQLET_URL` (the reachable origin used in the Agent Card), terminate HTTPS at the deployment boundary, and restrict UI and REST access there if required. The single listener does not isolate the UI from protocol clients at the network level. Do not send bearer credentials over untrusted cleartext connections.
 
-The boundary decouples public protocol names from implementation details; it is not a guarantee of implementation anonymity, and arbitrary workflow outputs or names could disclose the engine. Upstream attribution and licenses remain intact.
-
-Both listeners bind to localhost by default. To expose the application interfaces on another network, set `ORQLET_BIND` and `ORQLET_URL` (the externally reachable origin used in the Agent Card), and terminate HTTPS at the deployment boundary. Keep port 8081 private. Do not expose cleartext bearer credentials over an untrusted network.
-
-CI builds the pinned engine and boundary, starts the Compose deployment with fresh state, provisions temporary scoped credentials, and uses the official [A2A Go SDK](https://github.com/a2aproject/a2a-go) and [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) to test discovery, message submission, task completion, workflow listing, public identity and protocol isolation. To run the same tests locally:
+CI builds the pinned upstream image, starts the Compose deployment with fresh state, provisions temporary scoped credentials, and uses the official [A2A Go SDK](https://github.com/a2aproject/a2a-go) and [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) to test agent discovery, message submission, task completion, workflow listing and credential scope isolation. To run the same tests locally:
 
 ```sh
-ORQLET_API_KEY=orqlet_... ORQLET_MCP_KEY=orqlet_... go test -mod=mod -v -count=1 ./tests/e2e
+ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
 ```
 
-No LLM, external database, orchestration service, or generic MCP gateway is required. Add public operations only as concrete requirements arise.
+Go is only used for tests; all runtime functionality comes from upstream.
 
 ## Versioning and releases
 
-Git tags are the single source of release versions. Use stable SemVer tags such as `v0.1.0`. After the PR is merged and CI is green:
+Git tags are the single source of release versions. After CI is green and the PR is merged:
 
 ```sh
 git checkout main
@@ -135,21 +133,18 @@ git tag -a v0.1.0 -m "Orqlet v0.1.0"
 git push origin v0.1.0
 ```
 
-A tag triggers the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 Orqlet image to GHCR: `ghcr.io/tbrandenburg/orqlet:v0.1.0`. There is no separate Orqlet engine package.
+Stable SemVer tags trigger the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 image to GHCR: `ghcr.io/tbrandenburg/orqlet:v0.1.0`.
 
-It then creates a GitHub Release with generated notes and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows and a non-secret version setting). Extract the bundle and run:
+It then creates a GitHub Release with generated notes, upstream source and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows and a non-secret version setting). Extract the bundle and run:
 
 ```sh
-docker compose pull orqlet
-docker compose build engine
-docker compose up --no-build --pull never -d
+docker compose pull
+docker compose up -d
 ```
 
-The upstream engine is built locally from the pinned main revision because the current upstream release does not include inbound A2A. No Orqlet source checkout or local gateway build is required. The native administrative interface remains on localhost:8081. The Orqlet GHCR package must be public for anonymous pulls, or users must authenticate to GHCR.
+No local builds are required for released images. The GHCR package must be public for anonymous pulls, or users must authenticate to GHCR. Source checkouts include `compose.override.yaml` for local builds; release bundles omit it. Orqlet's release version is the image tag; upstream protocol metadata remains unchanged. No mutable latest alias or release framework.
 
-Source checkouts include `compose.override.yaml` for local gateway builds; release bundles intentionally omit it. The base Compose file builds the pinned upstream engine in both cases. The public MCP server reports the tag as its version. Untagged development builds report `dev`. Versioned tags only; no mutable `latest` alias or release tooling is needed initially.
-
-The engine is built directly from upstream Dagu under its own GPL-3.0-or-later license, not republished by Orqlet. Release notes identify the exact upstream revision. Orqlet's MIT license does not replace upstream licenses.
+The image redistributes unmodified upstream Dagu under GPL-3.0-or-later; its source archive and exact revision accompany the release. Orqlet's MIT license does not replace upstream licenses. Review corresponding-source and third-party notice obligations before distribution.
 
 ## License
 
