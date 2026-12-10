@@ -105,6 +105,13 @@ Early-stage proof of concept: one Orqlet container built from pinned upstream Da
 
 ### Run locally
 
+Optionally copy `.env.example` to `.env` and set `ORQLET_ADMIN_USERNAME` and
+`ORQLET_ADMIN_PASSWORD` (generate a unique password with `openssl rand -hex 32`)
+before first startup. Both values must be set to provision the initial
+administrator. Initialization only occurs when the persistent user store is
+empty; later changes to `.env` do not modify existing accounts. Keep `.env`
+private and do not commit it. Without credentials, use the native UI setup page.
+
 ```sh
 docker compose up --build -d
 ```
@@ -118,7 +125,7 @@ All native interfaces share the Orqlet HTTP listener:
 | Agent Card | `http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json` |
 | MCP (Streamable HTTP) | `http://127.0.0.1:8080/mcp` |
 
-Open the UI to create the administrator and scoped service-account API keys: A2A-only with the operator role, MCP-only with the viewer role for read-only access. Use native credentials, metadata and tool names unchanged. The native MCP server supports its full tool catalog subject to credential permissions.
+Open the UI to sign in (or create the administrator if not provisioned) and create scoped service-account API keys: A2A-only with the operator role, MCP-only with the viewer role for read-only access. Use native credentials, metadata and tool names unchanged. The native MCP server supports its full tool catalog subject to credential permissions.
 
 The listener binds to localhost by default. To expose it on another network, set `ORQLET_BIND` and `ORQLET_URL` (the reachable origin used in the Agent Card), terminate HTTPS at the deployment boundary, and restrict UI and REST access there if required. The single listener does not isolate the UI from protocol clients at the network level. Do not send bearer credentials over untrusted cleartext connections.
 
@@ -143,7 +150,7 @@ git push origin v0.1.0
 
 Stable SemVer tags trigger the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 image to GHCR: `ghcr.io/tbrandenburg/orqlet:v0.1.0`.
 
-It then creates a GitHub Release with generated notes, upstream source and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows and a non-secret version setting). Extract the bundle and run:
+It then creates a GitHub Release with generated notes, upstream source and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows, `.env.example` and a non-secret version setting). Extract the bundle, optionally add the initial administrator credentials to the included `.env` without replacing its version setting, and run:
 
 ```sh
 docker compose pull
