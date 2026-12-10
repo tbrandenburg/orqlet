@@ -2,7 +2,8 @@ FROM golang:1.27.4 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 COPY gateway ./gateway
-RUN CGO_ENABLED=0 go build -mod=mod -o /orqlet ./gateway
+ARG ORQLET_VERSION=dev
+RUN CGO_ENABLED=0 go build -mod=mod -ldflags="-X main.version=${ORQLET_VERSION}" -o /orqlet ./gateway
 
 FROM scratch
 COPY --from=build /orqlet /orqlet
