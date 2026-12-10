@@ -23,6 +23,7 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2a"
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 	"github.com/a2aproject/a2a-go/v2/a2aclient/agentcard"
+	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/bubbles/textinput"
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
@@ -403,10 +404,24 @@ type model struct {
 	mode      string
 	status    string
 	busy      bool
+	width     int
+	height    int
+	spin      spinner.Model
 }
 
 func (m model) Init() tea.Cmd {
+	if m.busy {
+		return tea.Batch(m.refresh(), m.spin.Tick)
+	}
 	return m.refresh()
+}
+
+// A fresh spinner ID prevents a queued tick from a previous operation
+// from restarting its animation.
+func (m *model) beginBusy(status string, cmd tea.Cmd) tea.Cmd {
+	m.busy, m.status = true, status
+	m.spin = newSpinner()
+	return tea.Batch(cmd, m.spin.Tick)
 }
 
 func (m model) refresh() tea.Cmd {
@@ -425,9 +440,16 @@ func (m model) selected() (instance, bool) {
 
 func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
+	case spinner.TickMsg:
+		if !m.busy {
+			return m, nil
+		}
+		var cmd tea.Cmd
+		m.spin, cmd = m.spin.Update(msg)
+		return m, cmd
 	case tea.WindowSizeMsg:
-		m.output.Width = max(1, msg.Width-2)
-		m.output.Height = max(3, msg.Height/3)
+		m.width, m.height = max(1, msg.Width), max(1, msg.Height)
+		m.resize()
 		return m, nil
 	case event:
 		old, _ := m.selected()
@@ -453,10 +475,19 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.output.SetContent(safe(msg.response))
 			m.output.GotoTop()
 		}
+		m.resize()
 		return m, nil
 	case tea.KeyMsg:
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
+		}
+		// Pause keyboard actions while the normal UI cannot fit. A resize
+		// restores the same selection, prompt and response.
+		if m.tooShort() {
+			if m.mode == "" && msg.String() == "q" {
+				return m, tea.Quit
+			}
+			return m, nil
 		}
 		if m.mode != "" {
 			switch msg.String() {
@@ -464,6 +495,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.mode = ""
 				m.input.Blur()
 				m.input.Reset()
+				m.resize()
 				return m, nil
 			case "enter":
 				value := strings.TrimSpace(m.input.Value())
@@ -471,6 +503,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.mode = ""
 				m.input.Blur()
 				m.input.Reset()
+				m.resize()
 				if value == "" {
 					return m, nil
 				}
@@ -486,15 +519,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 						return m, nil
 					}
 					i := instance{Name: "orqlet-" + fields[0], Port: port}
-					m.busy, m.status = true, "Spawning "+i.Name+"…"
-					return m, func() tea.Msg {
+					cmd := m.beginBusy("Spawning "+i.Name+"…", func() tea.Msg {
 						err := spawn(m.ctx, m.cfg, i)
 						rows, listErr := list(m.ctx)
 						if err == nil {
 							err = listErr
 						}
 						return event{rows: rows, refresh: true, selected: i, status: "Spawned " + i.Name, err: err}
-					}
+					})
+					return m, cmd
 				}
 				i, ok := m.selected()
 				if !ok {
@@ -506,21 +539,23 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				key := m.keys[i]
-				m.busy, m.status = true, "Waiting for "+i.Name+"…"
 				m.output.SetContent(safe(i.Name + "\nYou: " + value))
-				return m, func() tea.Msg {
+				m.output.GotoTop()
+				cmd := m.beginBusy("Waiting for "+i.Name+"…", func() tea.Msg {
 					response, err := send(m.ctx, i, key, value)
 					if err != nil {
 						return event{err: err}
 					}
 					return event{status: "Response received", response: i.Name + "\nYou: " + value + "\n\n" + response}
-				}
+				})
+				return m, cmd
 			}
 		} else {
 			switch msg.String() {
 			case "q":
 				return m, tea.Quit
 			case "pgup", "pgdown":
+				m.resize()
 				var cmd tea.Cmd
 				m.output, cmd = m.output.Update(msg)
 				return m, cmd
@@ -536,8 +571,8 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					m.cursor++
 				}
 			case "r":
-				m.busy, m.status = true, "Refreshing…"
-				return m, m.refresh()
+				cmd := m.beginBusy("Refreshing…", m.refresh())
+				return m, cmd
 			case "n", "i", "k":
 				m.input.Reset()
 				m.input.EchoMode = textinput.EchoNormal
@@ -558,6 +593,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				} else {
 					return m, nil
 				}
+				m.resize()
 				cmd := m.input.Focus()
 				return m, cmd
 			}
@@ -570,29 +606,6 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, cmd
 	}
 	return m, nil
-}
-
-func (m model) View() string {
-	var b strings.Builder
-	b.WriteString("ORQLET — local running instances\n\n")
-	if len(m.rows) == 0 {
-		b.WriteString("  (none)\n")
-	}
-	for n, i := range m.rows {
-		cursor := "  "
-		if n == m.cursor {
-			cursor = "> "
-		}
-		fmt.Fprintf(&b, "%s%s  %s\n", cursor, i.Name, i.url())
-	}
-	b.WriteString("\nA2A response\n" + m.output.View() + "\n")
-	b.WriteString(safe(m.status) + "\n")
-	if m.mode != "" {
-		b.WriteString(m.input.View() + "\nEnter confirm · Esc back\n")
-	} else {
-		b.WriteString("↑↓ select · n spawn · r refresh · i message · k key · PgUp/PgDn response · q quit\n")
-	}
-	return b.String()
 }
 
 func main() {
@@ -615,9 +628,11 @@ func main() {
 	m := model{
 		ctx: ctx, cfg: cfg, keys: make(map[instance]string),
 		input: textinput.New(), output: viewport.New(78, 8),
-		busy: true, status: "Discovering…",
+		busy: true, status: "Discovering…", width: 80, height: 24,
+		spin: newSpinner(),
 	}
-	if _, err := tea.NewProgram(m).Run(); err != nil {
+	m.resize()
+	if _, err := tea.NewProgram(m, tea.WithAltScreen()).Run(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
