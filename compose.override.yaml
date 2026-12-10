@@ -1,12 +1,10 @@
-# Local development and CI build the Orqlet image.
+# Build unmodified upstream main for development and CI.
 services:
   orqlet:
     build:
-      context: .
-      dockerfile: gateway/Dockerfile
-      args:
-        ORQLET_VERSION: "${ORQLET_VERSION:-dev}"
+      context: https://github.com/dagucloud/dagu.git#d05c221d143f5a0e4846598532d35e8ef1ea5cff
       labels:
         org.opencontainers.image.source: https://github.com/tbrandenburg/orqlet
         org.opencontainers.image.version: "${ORQLET_VERSION:-dev}"
-        org.opencontainers.image.licenses: MIT
+        org.opencontainers.image.revision: d05c221d143f5a0e4846598532d35e8ef1ea5cff
+        org.opencontainers.image.licenses: GPL-3.0-or-later
