@@ -2,9 +2,7 @@ name: orqlet
 
 services:
   engine:
-    build:
-      context: https://github.com/dagucloud/dagu.git#d05c221d143f5a0e4846598532d35e8ef1ea5cff
-    image: orqlet-engine:local
+    image: ghcr.io/tbrandenburg/orqlet-engine:${ORQLET_VERSION:-dev}
     restart: unless-stopped
     ports:
       - "127.0.0.1:8081:8080"
@@ -20,10 +18,7 @@ services:
       - ./dags:/var/lib/dagu/dags:ro
 
   orqlet:
-    build:
-      context: .
-      dockerfile: gateway/Dockerfile
-    image: orqlet:local
+    image: ghcr.io/tbrandenburg/orqlet:${ORQLET_VERSION:-dev}
     restart: unless-stopped
     depends_on:
       - engine
