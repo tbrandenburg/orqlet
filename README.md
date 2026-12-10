@@ -75,6 +75,20 @@ An external GitOps deployment mechanism reconciles approved Git revisions into e
 
 **A2A delegates work; GitOps defines the agent; MCP provides capabilities.** The durable fleet coordination layer remains independent of the GitOps mechanism. No particular repository schema, reconciler or additional infrastructure is prescribed until needed.
 
+### Centralized secrets (optional)
+
+Each Orqlet can pull secrets from an external, centrally managed Key Vault using its own workload identity or scoped bootstrap credential supplied at deployment. Git stores only secret references, not secret values.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/secrets-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/secrets-light.svg">
+  <img alt="Pull-based secret resolution: Orqlet authenticates to the Key Vault at workflow startup, retrieves authorized secrets and supplies them only to trusted workflow steps" src="docs/diagrams/secrets-light.svg">
+</picture>
+
+The trusted workflow runtime resolves referenced secrets at run time and supplies them only to authorized consumers. Agent subprocesses must not have direct access to the vault or its bootstrap credentials; use mediated MCP capabilities for external service access. Central rotation takes effect on subsequent secret resolutions. The Key Vault is an optional infrastructure dependency, independent of the Orqlet deployment lifecycle and the MCP/A2A application interfaces. Reuse native secret providers rather than building a custom secret service.
+
+This is a target design; external vault integration and execution isolation remain to be validated.
+
 ## Message execution
 
 An A2A message starts a workflow. The main agent reasons within the workflow, subagents are invoked as needed, and deterministic steps verify results. The workflow persists the final response and artifacts before reporting completion. Explicit build and test workflows do not require a model; final LLM synthesis is optional when structured results suffice.
