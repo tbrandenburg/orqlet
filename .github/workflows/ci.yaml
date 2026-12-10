@@ -17,16 +17,16 @@ jobs:
       - uses: actions/checkout@v6
       - uses: actions/setup-go@v6
         with:
-          go-version-file: tests/e2e/go.mod
+          go-version-file: go.mod
           cache: false
 
       - name: Start Orqlet
         run: docker compose up --build -d
 
-      - name: Bootstrap temporary A2A credentials
+      - name: Bootstrap temporary protocol credentials
         run: |
           set -euo pipefail
-          base=http://127.0.0.1:8080
+          base=http://127.0.0.1:8081
           curl --retry 30 --retry-connrefused --retry-delay 2 --max-time 5 -fsSL "$base/" >/dev/null
           password=$(openssl rand -hex 24)
           echo "::add-mask::$password"
@@ -34,15 +34,25 @@ jobs:
             -d "$(jq -nc --arg password "$password" '{username:"admin",password:$password}')" \
             "$base/api/v1/auth/setup" | jq -er '.token')
           echo "::add-mask::$admin"
-          key=$(curl -fsS -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' \
-            -d '{"name":"ci","role":"operator","allowedSurfaces":["a2a"],"attributionClass":"service_account","serviceAccountName":"ci"}' \
-            "$base/api/v1/api-keys" | jq -er '.key')
-          echo "::add-mask::$key"
-          echo "ORQLET_API_KEY=$key" >> "$GITHUB_ENV"
+          create_key() {
+            local name=$1 role=$2 surface=$3 key
+            key=$(curl -fsS -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' \
+              -d "$(jq -nc --arg name "$name" --arg role "$role" --arg surface "$surface" \
+                '{name:$name,role:$role,allowedSurfaces:[$surface],attributionClass:"service_account",serviceAccountName:$name}')" \
+              "$base/api/v1/api-keys" | jq -er '.key')
+            [[ "$key" == dagu_* ]]
+            echo "::add-mask::$key" >&2
+            printf 'orqlet_%s' "${key#dagu_}"
+          }
+          a2a=$(create_key ci-a2a operator a2a)
+          mcp=$(create_key ci-mcp viewer mcp)
+          echo "::add-mask::$a2a"
+          echo "::add-mask::$mcp"
+          echo "ORQLET_API_KEY=$a2a" >> "$GITHUB_ENV"
+          echo "ORQLET_MCP_KEY=$mcp" >> "$GITHUB_ENV"
 
-      - name: Test A2A with official Go SDK
-        working-directory: tests/e2e
-        run: go test -mod=mod -v -count=1 -timeout=2m .
+      - name: Test public A2A and MCP using official Go SDKs
+        run: go test -mod=mod -v -count=1 -timeout=3m ./tests/e2e
 
       - name: Container logs
         if: failure()
