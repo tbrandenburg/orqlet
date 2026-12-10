@@ -1,5 +1,9 @@
 <p align="center">
-  <img src="docs/orqlet-logo.svg" alt="Orqlet" width="300">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/orqlet-logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/orqlet-logo.svg">
+    <img src="docs/orqlet-logo.svg" alt="Orqlet" width="280">
+  </picture>
 </p>
 
 # Orqlet
