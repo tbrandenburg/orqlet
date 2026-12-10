@@ -29,8 +29,11 @@ jobs:
           go-version-file: go.mod
           cache: false
 
-      - name: Start Orqlet
-        run: docker compose up --build -d
+      - name: Build release-compatible images
+        run: docker compose build
+
+      - name: Start Orqlet using deployment manifest
+        run: docker compose -f compose.yaml up --no-build --pull never -d
 
       - name: Bootstrap temporary protocol credentials
         run: |
