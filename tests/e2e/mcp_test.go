@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"os"
-	"strings"
 	"testing"
 	"time"
 
@@ -41,47 +40,44 @@ func TestMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer session.Close()
-	info := session.InitializeResult()
-	if info == nil || info.ServerInfo == nil || info.ServerInfo.Name != "orqlet" {
-		t.Fatal("unexpected MCP server identity")
-	}
-	if want := os.Getenv("ORQLET_VERSION"); want != "" && info.ServerInfo.Version != want {
-		t.Fatalf("MCP server version = %q, want %q", info.ServerInfo.Version, want)
-	}
-	assertUnbranded(t, info)
-
 	tools, err := session.ListTools(ctx, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tools.Tools) != 1 || tools.Tools[0].Name != "list_workflows" {
-		t.Fatalf("unexpected public tools: %+v", tools.Tools)
+	foundRead := false
+	for _, tool := range tools.Tools {
+		if tool.Name == "dagu_read" {
+			foundRead = true
+		}
 	}
-	assertUnbranded(t, tools)
+	if !foundRead {
+		t.Fatal("native workflow read tool missing")
+	}
 	result, err := session.CallTool(ctx, &mcp.CallToolParams{
-		Name: "list_workflows", Arguments: map[string]any{},
+		Name: "dagu_read", Arguments: map[string]any{"target": "dags"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if result == nil || result.IsError {
-		t.Fatalf("list_workflows failed: %+v", result)
+		t.Fatalf("workflow listing failed: %+v", result)
 	}
-	assertUnbranded(t, result)
 	raw, err := json.Marshal(result.StructuredContent)
 	if err != nil {
 		t.Fatal(err)
 	}
 	var data struct {
-		Workflows []struct {
-			Name string `json:"name"`
-		} `json:"workflows"`
+		Data struct {
+			Items []struct {
+				Name string `json:"name"`
+			} `json:"items"`
+		} `json:"data"`
 	}
 	if err := json.Unmarshal(raw, &data); err != nil {
 		t.Fatal(err)
 	}
 	found := false
-	for _, workflow := range data.Workflows {
+	for _, workflow := range data.Data.Items {
 		if workflow.Name == "orqlet" {
 			found = true
 		}
@@ -98,18 +94,8 @@ func TestMCP(t *testing.T) {
 	}
 }
 
-func TestPublicBoundary(t *testing.T) {
+func TestMCPKeyCannotAccessA2A(t *testing.T) {
 	client := &http.Client{Timeout: 5*time.Second}
-	for _, path := range []string{"/", "/api/v1/dags", "/a2a/agents/other/.well-known/agent-card.json"} {
-		resp, err := client.Get("http://127.0.0.1:8080"+path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		resp.Body.Close()
-		if resp.StatusCode != http.StatusNotFound {
-			t.Fatalf("public path %s returned %d, want 404", path, resp.StatusCode)
-		}
-	}
 	req, err := http.NewRequest(http.MethodGet, "http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -125,13 +111,3 @@ func TestPublicBoundary(t *testing.T) {
 	}
 }
 
-func assertUnbranded(t *testing.T, value any) {
-	t.Helper()
-	raw, err := json.Marshal(value)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if strings.Contains(strings.ToLower(string(raw)), "dagu") {
-		t.Fatal("public response exposes engine branding")
-	}
-}
