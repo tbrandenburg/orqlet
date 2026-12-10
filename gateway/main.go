@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log"
 	"net/http"
 	"strings"
@@ -20,6 +19,9 @@ const (
 	agent = "/a2a/agents/orqlet"
 	card = agent + "/.well-known/agent-card.json"
 )
+
+// Set by the release build from the Git tag.
+var version = "dev"
 
 func main() {
 	mux := http.NewServeMux()
@@ -183,7 +185,7 @@ func serveMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	transport := &bearerTransport{key: key}
-	client := mcp.NewClient(&mcp.Implementation{Name: "orqlet", Version: "0.1.0"}, nil)
+	client := mcp.NewClient(&mcp.Implementation{Name: "orqlet", Version: version}, nil)
 	session, err := client.Connect(r.Context(), &mcp.StreamableClientTransport{
 		Endpoint: backend+"/mcp",
 		HTTPClient: &http.Client{
@@ -203,7 +205,7 @@ func serveMCP(w http.ResponseWriter, r *http.Request) {
 	}
 	defer session.Close()
 
-	server := mcp.NewServer(&mcp.Implementation{Name: "orqlet", Title: "Orqlet", Version: "0.1.0"}, nil)
+	server := mcp.NewServer(&mcp.Implementation{Name: "orqlet", Title: "Orqlet", Version: version}, nil)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "list_workflows", Description: "List available workflows.",
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: true},
