@@ -80,15 +80,23 @@ func docker(ctx context.Context, env []string, args ...string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, lastLine(stderr.String()))
+		return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, dockerErrorText(stderr.String()))
 	}
 	return out, nil
 }
 
-// Docker prints progress first and the actual failure last.
-func lastLine(s string) string {
+// Prefer the last explicit Docker error over trailing progress or exit status.
+// Keep the full diagnostic when no line is marked as an error.
+func dockerErrorText(s string) string {
 	s = strings.TrimSpace(s)
-	return s[strings.LastIndex(s, "\n")+1:]
+	lines := strings.Split(s, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if strings.Contains(strings.ToLower(line), "error") {
+			return line
+		}
+	}
+	return s
 }
 
 func checkPort(bind string, port int) error {

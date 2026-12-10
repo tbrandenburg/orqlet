@@ -24,14 +24,17 @@ func TestCheckPort(t *testing.T) {
 	}
 }
 
-func TestLastLine(t *testing.T) {
-	for in, want := range map[string]string{
-		"":                              "",
-		"only":                          "only",
-		"Volume x Creating\nError: y\n": "Error: y",
+func TestDockerErrorText(t *testing.T) {
+	for _, tc := range []struct{ input, want string }{
+		{"", ""},
+		{"only", "only"},
+		{"Volume x Creating\nError: y\n", "Error: y"},
+		{"Error: address already in use\nexit status 1", "Error: address already in use"},
+		{"error: old\nERROR: new\nexit status 1", "ERROR: new"},
+		{"port is already allocated\nexit status 1\n", "port is already allocated\nexit status 1"},
 	} {
-		if got := lastLine(in); got != want {
-			t.Errorf("lastLine(%q) = %q, want %q", in, got, want)
+		if got := dockerErrorText(tc.input); got != tc.want {
+			t.Errorf("dockerErrorText(%q) = %q, want %q", tc.input, got, tc.want)
 		}
 	}
 }
@@ -126,5 +129,44 @@ func TestSpawnPromptStaysOpenOnBadInput(t *testing.T) {
 	}
 	if view := m.View(); !strings.Contains(view, "orqlet-8081") || !strings.Contains(view, "starting") {
 		t.Fatalf("starting row missing:\n%s", view)
+	}
+}
+
+func TestSpawnBlocksSecondSpawnWhileBusy(t *testing.T) {
+	m := viewModel()
+	m.rows = []instance{{Name: "orqlet", Port: 8080}}
+	press := func(k string) (model, tea.Cmd) {
+		next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(k)})
+		return next.(model), cmd
+	}
+	m, _ = press("n")
+	if m.mode != "spawn" {
+		t.Fatal("spawn prompt did not open")
+	}
+	m.input.SetValue("8081")
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(model)
+	// Do not run the asynchronous command: simulate an in-flight spawn.
+	if !m.busy || m.mode != "" || cmd == nil || m.spawn.inst.Port != 8081 {
+		t.Fatal("spawn did not enter the busy state")
+	}
+	pending := m.spawn
+	for _, k := range []string{"n", "n", "i", "k", "r"} {
+		m, cmd = press(k)
+		if cmd != nil || m.mode != "" || !m.busy || m.spawn != pending {
+			t.Fatalf("%q changed an in-flight spawn", k)
+		}
+	}
+	next, cmd = m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(model)
+	if cmd != nil || m.spawn != pending || !m.busy {
+		t.Fatal("enter changed an in-flight spawn")
+	}
+	next, _ = m.Update(event{refresh: true, rows: append(m.rows, pending.inst),
+		selected: pending.inst, spawned: true})
+	m = next.(model)
+	m, _ = press("n")
+	if m.busy || m.mode != "spawn" {
+		t.Fatal("spawn prompt did not reopen after completion")
 	}
 }
