@@ -33,18 +33,23 @@ jobs:
         run: docker compose build
 
       - name: Start Orqlet using deployment manifest
-        run: docker compose -f compose.yaml up --no-build --pull never -d
+        run: |
+          set -euo pipefail
+          password=$(openssl rand -hex 24)
+          echo "::add-mask::$password"
+          umask 077
+          printf 'ORQLET_ADMIN_USERNAME=orqlet-admin\nORQLET_ADMIN_PASSWORD=%s\n' "$password" > .env
+          docker compose -f compose.yaml up --no-build --pull never -d
 
       - name: Bootstrap temporary protocol credentials
         run: |
           set -euo pipefail
           base=http://127.0.0.1:8080
           curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL "$base/" >/dev/null
-          password=$(openssl rand -hex 24)
-          echo "::add-mask::$password"
+          source .env
           admin=$(curl -fsS -H 'Content-Type: application/json' \
-            -d "$(jq -nc --arg password "$password" '{username:"admin",password:$password}')" \
-            "$base/api/v1/auth/setup" | jq -er '.token')
+            -d "$(jq -nc --arg username "$ORQLET_ADMIN_USERNAME" --arg password "$ORQLET_ADMIN_PASSWORD" '{username:$username,password:$password}')" \
+            "$base/api/v1/auth/login" | jq -er '.token')
           echo "::add-mask::$admin"
           create_key() {
             local name=$1 role=$2 surface=$3 key
@@ -80,7 +85,7 @@ jobs:
         run: |
           set -euo pipefail
           bundle=$(mktemp -d)
-          cp -r compose.yaml dags LICENSE "$bundle/"
+          cp -r compose.yaml .env.example dags LICENSE "$bundle/"
           printf 'ORQLET_VERSION=%s\n' "$ORQLET_VERSION" > "$bundle/.env"
           tar -czf "orqlet-$ORQLET_VERSION.tar.gz" -C "$bundle" .
           revision=d05c221d143f5a0e4846598532d35e8ef1ea5cff
