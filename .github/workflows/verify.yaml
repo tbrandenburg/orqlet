@@ -29,9 +29,14 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: Tidy module metadata
+        run: |
+          go mod tidy
+          git diff -- go.mod go.sum
+
       - name: Vet and test
         run: |
-          go vet -mod=mod ./...
+          go vet ./...
           go test -mod=mod ./cmd/orqlet-tui
 
       - name: Compile optional TUI
