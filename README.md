@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/orqlet-logo.svg" alt="Orqlet" width="300">
+</p>
+
 # Orqlet
 
 **Minimal by design. Composable by protocol.**
