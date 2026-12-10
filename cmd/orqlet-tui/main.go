@@ -9,6 +9,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -78,9 +80,31 @@ func docker(ctx context.Context, env []string, args ...string) ([]byte, error) {
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+		return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, dockerErrorText(stderr.String()))
 	}
 	return out, nil
+}
+
+// Prefer the last explicit Docker error over trailing progress or exit status.
+// Keep the full diagnostic when no line is marked as an error.
+func dockerErrorText(s string) string {
+	s = strings.TrimSpace(s)
+	lines := strings.Split(s, "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if strings.Contains(strings.ToLower(line), "error") {
+			return line
+		}
+	}
+	return s
+}
+
+func checkPort(bind string, port int) error {
+	l, err := net.Listen("tcp", net.JoinHostPort(bind, strconv.Itoa(port)))
+	if err != nil {
+		return fmt.Errorf("port %d is not available", port)
+	}
+	return l.Close()
 }
 
 func list(ctx context.Context) ([]instance, error) {
@@ -198,6 +222,10 @@ func waitReady(ctx context.Context, base string) error {
 func spawn(ctx context.Context, cfg config, i instance) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
+	// Fail before creating anything that would have to be cleaned up.
+	if err := checkPort(cfg.Bind, i.Port); err != nil {
+		return err
+	}
 	// Never bootstrap over an existing project or its persistent data.
 	for _, args := range [][]string{
 		{"ps", "-a", "--filter", "label=com.docker.compose.project=" + i.Name, "--format", "{{.ID}}"},
@@ -222,6 +250,9 @@ func spawn(ctx context.Context, cfg config, i instance) error {
 	// Save recovery credentials before launch, without overwriting an existing file.
 	path := credentialPath(i.Name)
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if errors.Is(err, fs.ErrExist) {
+		return fmt.Errorf("recovery credentials %s already exist; choose a different name", path)
+	}
 	if err != nil {
 		return err
 	}
@@ -384,6 +415,30 @@ func safe(s string) string {
 	}, s)
 }
 
+// spawnView is the instance being started, or the last one that failed.
+type spawnView struct {
+	inst    instance
+	started time.Time
+	failed  bool
+	err     string
+}
+
+// parseSpawn reads "8081" or "builder 8081"; a lone port also names the instance.
+func parseSpawn(value string) (instance, error) {
+	fields := strings.Fields(value)
+	if len(fields) == 1 {
+		fields = append(fields, fields[0])
+	}
+	if len(fields) != 2 || !validName.MatchString(fields[0]) {
+		return instance{}, errors.New("enter a port (8081) or a name and port (builder 8081)")
+	}
+	port, err := strconv.Atoi(fields[1])
+	if err != nil || port < 1024 || port > 65535 {
+		return instance{}, errors.New("port must be 1024–65535")
+	}
+	return instance{Name: "orqlet-" + fields[0], Port: port}, nil
+}
+
 type event struct {
 	rows     []instance
 	refresh  bool
@@ -391,6 +446,8 @@ type event struct {
 	status   string
 	response string
 	err      error
+	spawned  bool
+	spawnErr error
 }
 
 type model struct {
@@ -404,6 +461,7 @@ type model struct {
 	mode      string
 	status    string
 	busy      bool
+	spawn     spawnView
 	width     int
 	height    int
 	spin      spinner.Model
@@ -466,6 +524,12 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 			}
 		}
+		switch {
+		case msg.spawned && msg.spawnErr != nil:
+			m.spawn.failed, m.spawn.err = true, msg.spawnErr.Error()
+		case msg.spawned, msg.refresh:
+			m.spawn = spawnView{}
+		}
 		m.busy = false
 		m.status = msg.status
 		if msg.err != nil {
@@ -499,6 +563,15 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				return m, nil
 			case "enter":
 				value := strings.TrimSpace(m.input.Value())
+				var target instance
+				if m.mode == "spawn" && value != "" {
+					var err error
+					if target, err = parseSpawn(value); err != nil {
+						// Keep the prompt open so the input can be corrected.
+						m.status = "Error: " + err.Error()
+						return m, nil
+					}
+				}
 				mode := m.mode
 				m.mode = ""
 				m.input.Blur()
@@ -508,24 +581,16 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					return m, nil
 				}
 				if mode == "spawn" {
-					fields := strings.Fields(value)
-					if len(fields) != 2 || !validName.MatchString(fields[0]) {
-						m.status = "Enter a name and port, e.g. builder 8081"
-						return m, nil
-					}
-					port, err := strconv.Atoi(fields[1])
-					if err != nil || port < 1024 || port > 65535 {
-						m.status = "Port must be 1024–65535"
-						return m, nil
-					}
-					i := instance{Name: "orqlet-" + fields[0], Port: port}
+					i := target
+					m.spawn = spawnView{inst: i, started: time.Now()}
 					cmd := m.beginBusy("Spawning "+i.Name+"…", func() tea.Msg {
-						err := spawn(m.ctx, m.cfg, i)
-						rows, listErr := list(m.ctx)
-						if err == nil {
-							err = listErr
+						spawnErr := spawn(m.ctx, m.cfg, i)
+						rows, err := list(m.ctx)
+						if spawnErr != nil {
+							err = spawnErr
 						}
-						return event{rows: rows, refresh: true, selected: i, status: "Spawned " + i.Name, err: err}
+						return event{rows: rows, refresh: true, selected: i, status: "Spawned " + i.Name,
+							err: err, spawned: true, spawnErr: spawnErr}
 					})
 					return m, cmd
 				}
@@ -579,7 +644,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				if msg.String() == "n" {
 					m.mode = "spawn"
 					m.input.Prompt = "Name and port: "
-					m.input.Placeholder = "builder 8081"
+					m.input.Placeholder = "8081  or  builder 8081"
 				} else if _, ok := m.selected(); ok {
 					m.mode = "message"
 					m.input.Prompt = "Message: "

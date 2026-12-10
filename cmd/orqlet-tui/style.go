@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
 	"github.com/charmbracelet/lipgloss"
@@ -98,7 +99,34 @@ func (m model) minimumHeight() int {
 	width := max(1, m.width)
 	normal := 11 + lipgloss.Height(footer("", width))
 	prompt := 15 + lipgloss.Height(footer("message", width))
-	return max(normal, prompt) + 2
+	return max(normal, prompt) + 2 + m.pendingLines()
+}
+
+func (m model) pendingLines() int {
+	if m.spawn.inst.Name == "" {
+		return 0
+	}
+	return 1
+}
+
+func (m model) instanceLines() int {
+	start, end := m.rowRange()
+	return max(1, end-start+m.pendingLines())
+}
+
+// Show an instance that is starting, or the last one that failed to start,
+// below the running ones.
+func (m model) spawnLine(width int) string {
+	s := m.spawn
+	if s.inst.Name == "" {
+		return ""
+	}
+	head := safe(s.inst.Name) + "  " + fmt.Sprintf("127.0.0.1:%d", s.inst.Port)
+	if s.failed {
+		return fit(errText.Render("  ✗ "+head+"  failed: "+safe(s.err)), width)
+	}
+	elapsed := time.Since(s.started).Round(time.Second)
+	return fit("  "+m.spin.View()+" "+muted.Render(fmt.Sprintf("%s  starting… %s", head, elapsed)), width)
 }
 
 func (m model) tooShort() bool {
@@ -107,7 +135,7 @@ func (m model) tooShort() bool {
 
 // Keep the selected instance visible without consuming the response area.
 func (m model) rowRange() (int, int) {
-	count := min(len(m.rows), max(1, min(m.height/4, m.height-m.fixedRows()-1)))
+	count := min(len(m.rows), max(1, min(m.height/4, m.height-m.fixedRows()-1-m.pendingLines())))
 	start := max(0, m.cursor-count+1)
 	return start, min(len(m.rows), start+count)
 }
@@ -120,8 +148,7 @@ func (m *model) resize() {
 	}
 	m.output.Width = inner
 	m.input.Width = max(1, inner-1) // leave room for the input cursor
-	start, end := m.rowRange()
-	reserved := m.fixedRows() + max(1, end-start)
+	reserved := m.fixedRows() + m.instanceLines()
 	m.output.Height = max(1, m.height-reserved)
 	m.output.SetYOffset(m.output.YOffset)
 }
@@ -153,6 +180,9 @@ func (m model) View() string {
 			name = fit(name, nameWidth)
 		}
 		rows = append(rows, fit(rowStyle.Render(cursor)+dot.Render("●")+" "+rowStyle.Render(name+"  "+addr), inner))
+	}
+	if line := m.spawnLine(inner); line != "" {
+		rows = append(rows, line)
 	}
 	if len(rows) == 0 {
 		rows = append(rows, muted.Render("No instances. Press n to spawn one."))
