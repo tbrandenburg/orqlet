@@ -135,16 +135,21 @@ git tag -a v0.1.0 -m "Orqlet v0.1.0"
 git push origin v0.1.0
 ```
 
-A tag triggers the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 images to GHCR:
+A tag triggers the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 Orqlet image to GHCR: `ghcr.io/tbrandenburg/orqlet:v0.1.0`. There is no separate Orqlet engine package.
 
-- `ghcr.io/tbrandenburg/orqlet:v0.1.0`
-- `ghcr.io/tbrandenburg/orqlet-engine:v0.1.0`
+It then creates a GitHub Release with generated notes and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows and a non-secret version setting). Extract the bundle and run:
 
-It then creates a GitHub Release with generated notes and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows and a non-secret version setting). Extract the bundle and run `docker compose pull && docker compose up -d`; no source checkout or local build is required. The native administrative interface remains on localhost:8081. The GHCR packages must be public for anonymous pulls, or users must authenticate to GHCR.
+```sh
+docker compose pull orqlet
+docker compose build engine
+docker compose up --no-build --pull never -d
+```
 
-Source checkouts include `compose.override.yaml` for local builds; release bundles intentionally omit it. The public MCP server reports the tag as its version. Untagged development builds report `dev`. Versioned tags only; no mutable `latest` alias or release tooling is needed initially.
+The upstream engine is built locally from the pinned main revision because the current upstream release does not include inbound A2A. No Orqlet source checkout or local gateway build is required. The native administrative interface remains on localhost:8081. The Orqlet GHCR package must be public for anonymous pulls, or users must authenticate to GHCR.
 
-The engine image redistributes upstream Dagu under its own GPL-3.0-or-later license. Release notes identify the exact upstream revision and the release includes its source archive. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
+Source checkouts include `compose.override.yaml` for local gateway builds; release bundles intentionally omit it. The base Compose file builds the pinned upstream engine in both cases. The public MCP server reports the tag as its version. Untagged development builds report `dev`. Versioned tags only; no mutable `latest` alias or release tooling is needed initially.
+
+The engine is built directly from upstream Dagu under its own GPL-3.0-or-later license, not republished by Orqlet. Release notes identify the exact upstream revision. Orqlet's MIT license does not replace upstream licenses.
 
 ## License
 
