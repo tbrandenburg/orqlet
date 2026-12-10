@@ -1,0 +1,4 @@
+compose:
+  - compose.yaml
+  - compose.override.yaml
+bind: 127.0.0.1

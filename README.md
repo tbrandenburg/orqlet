@@ -135,7 +135,23 @@ CI builds the pinned upstream image, starts the Compose deployment with fresh st
 ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
 ```
 
-Go is only used for tests; all runtime functionality comes from upstream.
+The Orqlet container runtime comes entirely from upstream. Go is used for tests and the optional host-side TUI.
+
+### Local TUI
+
+From a source checkout with Go, Docker Compose and [Task](https://taskfile.dev/) installed:
+
+```sh
+task
+```
+
+Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects the Compose files; the default uses the pinned development build and localhost only. Use a local Docker context. To use a released image instead, remove `compose.override.yaml` from the configuration list and set `ORQLET_VERSION` to an available release tag.
+
+Use arrow keys to select a running instance, `n` to spawn a new instance (enter a name and unused port, e.g. `builder 8081`), `r` to refresh, `i` to send an A2A message, `k` to enter an existing instance’s scoped A2A key for this session, and `q` to quit. Page Up/Down scrolls the latest response. Each send is a new A2A request; no conversation history is persisted. Quitting does not stop containers or cancel remote tasks.
+
+Spawn creates a separate Compose project and volume, with the shared read-only DAG definitions. It provisions the initial administrator and an A2A-only operator key through Dagu’s native management API. Recovery credentials and the key are stored in the ignored `.orqlet-tui/` directory (private files); keep it private. If provisioning fails, the project and recovery credentials are retained for manual recovery through the UI. Use `k` for a replacement scoped key if needed. No automatic deletion or credential rotation is performed.
+
+The TUI lists running Compose `orqlet` services with a local IPv4 published port. To stop a spawned project, use Docker Compose directly, e.g. `docker compose -p orqlet-builder down` (retains data). Choose a different name for a new instance rather than bootstrapping over existing data. The TUI is not included in the container or release bundle.
 
 ## Versioning and releases
 

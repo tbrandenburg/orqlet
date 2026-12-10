@@ -29,6 +29,9 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: Compile optional TUI
+        run: go build -mod=mod -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
+
       - name: Build Orqlet image
         run: docker compose build
 

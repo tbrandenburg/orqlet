@@ -1,0 +1,7 @@
+version: '3'
+
+tasks:
+  default:
+    desc: Launch Orqlet TUI
+    cmds:
+      - go run -mod=mod ./cmd/orqlet-tui

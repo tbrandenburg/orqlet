@@ -1,0 +1,624 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/a2aproject/a2a-go/v2/a2a"
+	"github.com/a2aproject/a2a-go/v2/a2aclient"
+	"github.com/a2aproject/a2a-go/v2/a2aclient/agentcard"
+	"github.com/charmbracelet/bubbles/textinput"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+	"gopkg.in/yaml.v3"
+)
+
+const stateDir = ".orqlet-tui"
+
+var validName = regexp.MustCompile("^[a-z0-9][a-z0-9_-]*$")
+
+type config struct {
+	Compose []string `yaml:"compose"`
+	Bind    string   `yaml:"bind"`
+}
+
+type instance struct {
+	Name string
+	Port int
+}
+
+func (i instance) url() string {
+	return fmt.Sprintf("http://127.0.0.1:%d", i.Port)
+}
+
+type credentials struct {
+	Username string `json:"username"`
+	Password string `json:"password"`
+	APIKey   string `json:"apiKey"`
+}
+
+func credentialPath(name string) string {
+	return filepath.Join(stateDir, name+".json")
+}
+
+func readCredentials(name string) (credentials, error) {
+	var c credentials
+	if !validName.MatchString(name) {
+		return c, errors.New("invalid Compose project name")
+	}
+	b, err := os.ReadFile(credentialPath(name))
+	if err != nil {
+		return c, err
+	}
+	err = json.Unmarshal(b, &c)
+	return c, err
+}
+
+func docker(ctx context.Context, env []string, args ...string) ([]byte, error) {
+	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd.Env = append(os.Environ(), env...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err != nil {
+		return nil, fmt.Errorf("docker %s: %w: %s", args[0], err, strings.TrimSpace(stderr.String()))
+	}
+	return out, nil
+}
+
+func list(ctx context.Context) ([]instance, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	out, err := docker(ctx, nil, "ps", "--filter", "label=com.docker.compose.service=orqlet", "--format", "{{.ID}}")
+	if err != nil {
+		return nil, err
+	}
+	ids := strings.Fields(string(out))
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	out, err = docker(ctx, nil, append([]string{"inspect"}, ids...)...)
+	if err != nil {
+		return nil, err
+	}
+	var containers []struct {
+		Config struct {
+			Labels map[string]string
+		}
+		NetworkSettings struct {
+			Ports map[string][]struct {
+				HostIP   string
+				HostPort string
+			}
+		}
+	}
+	if err := json.Unmarshal(out, &containers); err != nil {
+		return nil, err
+	}
+	var rows []instance
+	for _, c := range containers {
+		name := c.Config.Labels["com.docker.compose.project"]
+		if !validName.MatchString(name) {
+			continue
+		}
+		for _, p := range c.NetworkSettings.Ports["8080/tcp"] {
+			port, err := strconv.Atoi(p.HostPort)
+			if err == nil && port > 0 && port <= 65535 && (p.HostIP == "127.0.0.1" || p.HostIP == "0.0.0.0") {
+				rows = append(rows, instance{Name: name, Port: port})
+				break
+			}
+		}
+	}
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].Name == rows[j].Name {
+			return rows[i].Port < rows[j].Port
+		}
+		return rows[i].Name < rows[j].Name
+	})
+	return rows, nil
+}
+
+var httpClient = &http.Client{
+	Timeout: 5 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+}
+
+func post(ctx context.Context, url, token string, payload any, field string) (string, error) {
+	b, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	res, err := httpClient.Do(req)
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	if res.StatusCode < 200 || res.StatusCode >= 300 {
+		return "", fmt.Errorf("%s: %s", url, res.Status)
+	}
+	var data map[string]any
+	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&data); err != nil {
+		return "", err
+	}
+	value, _ := data[field].(string)
+	if value == "" {
+		return "", fmt.Errorf("missing %s in API response", field)
+	}
+	return value, nil
+}
+
+func waitReady(ctx context.Context, base string) error {
+	for {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/", nil)
+		if err != nil {
+			return err
+		}
+		res, err := httpClient.Do(req)
+		if err == nil {
+			res.Body.Close()
+			if res.StatusCode >= 200 && res.StatusCode < 400 {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+func spawn(ctx context.Context, cfg config, i instance) error {
+	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
+	defer cancel()
+	// Never bootstrap over an existing project or its persistent data.
+	for _, args := range [][]string{
+		{"ps", "-a", "--filter", "label=com.docker.compose.project=" + i.Name, "--format", "{{.ID}}"},
+		{"volume", "ls", "--filter", "label=com.docker.compose.project=" + i.Name, "--format", "{{.Name}}"},
+	} {
+		out, err := docker(ctx, nil, args...)
+		if err != nil {
+			return err
+		}
+		if strings.TrimSpace(string(out)) != "" {
+			return errors.New("Compose project already exists; choose a different name")
+		}
+	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return err
+	}
+	c := credentials{Username: "orqlet-admin", Password: hex.EncodeToString(secret[:])}
+	if err := os.MkdirAll(stateDir, 0700); err != nil {
+		return err
+	}
+	// Save recovery credentials before launch, without overwriting an existing file.
+	path := credentialPath(i.Name)
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+	if err != nil {
+		return err
+	}
+	err = json.NewEncoder(f).Encode(c)
+	closeErr := f.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+
+	args := []string{"compose"}
+	for _, file := range cfg.Compose {
+		args = append(args, "-f", file)
+	}
+	args = append(args, "-p", i.Name, "up", "--build", "-d")
+	env := []string{
+		"ORQLET_BIND=" + cfg.Bind,
+		"ORQLET_PORT=" + strconv.Itoa(i.Port),
+		"ORQLET_URL=" + i.url(),
+		"ORQLET_ADMIN_USERNAME=" + c.Username,
+		"ORQLET_ADMIN_PASSWORD=" + c.Password,
+	}
+	if _, err := docker(ctx, env, args...); err != nil {
+		return err
+	}
+	ready, stop := context.WithTimeout(ctx, 90*time.Second)
+	defer stop()
+	if err := waitReady(ready, i.url()); err != nil {
+		return err
+	}
+	// Native management API, used only to provision the scoped A2A key.
+	token, err := post(ready, i.url()+"/api/v1/auth/login", "", map[string]string{
+		"username": c.Username, "password": c.Password,
+	}, "token")
+	if err != nil {
+		return err
+	}
+	c.APIKey, err = post(ready, i.url()+"/api/v1/api-keys", token, map[string]any{
+		"name": "tui", "role": "operator", "allowedSurfaces": []string{"a2a"},
+		"attributionClass": "service_account", "serviceAccountName": "tui",
+	}, "key")
+	if err != nil {
+		return err
+	}
+	// Replace atomically; preserve the initial credentials if writing fails.
+	tmp, err := os.CreateTemp(stateDir, ".credentials-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	err = json.NewEncoder(tmp).Encode(c)
+	closeErr = tmp.Close()
+	if err != nil {
+		return err
+	}
+	if closeErr != nil {
+		return closeErr
+	}
+	return os.Rename(tmp.Name(), path)
+}
+
+func send(ctx context.Context, i instance, key, prompt string) (string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	if key == "" {
+		c, err := readCredentials(i.Name)
+		if err == nil {
+			key = c.APIKey
+		}
+	}
+	if key == "" {
+		return "", errors.New("no A2A key; press k to enter a scoped key")
+	}
+	endpoint := i.url() + "/a2a/agents/orqlet"
+	auth := "Bearer " + key
+	card, err := agentcard.DefaultResolver.Resolve(ctx, endpoint+"/.well-known/agent-card.json",
+		agentcard.WithRequestHeader("Authorization", auth))
+	if err != nil {
+		return "", err
+	}
+	// Only send credentials to the selected local instance.
+	if card == nil || len(card.SupportedInterfaces) != 1 || card.SupportedInterfaces[0] == nil {
+		return "", errors.New("unexpected Agent Card interfaces")
+	}
+	iface := card.SupportedInterfaces[0]
+	if iface.URL != endpoint || iface.ProtocolVersion != "1.0" || iface.ProtocolBinding != a2a.TransportProtocolJSONRPC {
+		return "", errors.New("unexpected Agent Card endpoint or protocol")
+	}
+	client := a2aclient.NewJSONRPCTransport(iface.URL, nil)
+	defer client.Destroy()
+	headers := a2aclient.ServiceParams{
+		"Authorization":    {auth},
+		a2a.SvcParamVersion: {"1.0"},
+	}
+	result, err := client.SendMessage(ctx, headers, &a2a.SendMessageRequest{
+		Message: a2a.NewMessage(a2a.MessageRoleUser, a2a.NewTextPart(prompt)),
+		Config:  &a2a.SendMessageConfig{ReturnImmediately: true},
+	})
+	if err != nil {
+		return "", err
+	}
+	task, ok := result.(*a2a.Task)
+	if !ok {
+		return pretty(result), nil
+	}
+	if task == nil || task.ID == "" {
+		return "", errors.New("missing A2A task ID")
+	}
+	id := task.ID
+	for !task.Status.State.Terminal() {
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("task %s: %w (remote task may still run)", id, ctx.Err())
+		case <-time.After(time.Second):
+		}
+		task, err = client.GetTask(ctx, headers, &a2a.GetTaskRequest{ID: id})
+		if err != nil {
+			return "", fmt.Errorf("task %s: %w", id, err)
+		}
+		if task == nil || task.ID != id {
+			return "", errors.New("unexpected task response")
+		}
+	}
+	var parts []string
+	for _, artifact := range task.Artifacts {
+		if artifact == nil {
+			continue
+		}
+		for _, part := range artifact.Parts {
+			if part != nil {
+				parts = append(parts, pretty(part.Data()))
+			}
+		}
+	}
+	if len(parts) == 0 {
+		parts = append(parts, pretty(task))
+	}
+	return fmt.Sprintf("Task %s: %s\n%s", id, task.Status.State, strings.Join(parts, "\n")), nil
+}
+
+func pretty(v any) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return fmt.Sprint(v)
+	}
+	return string(b)
+}
+
+func safe(s string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) && r != '\n' && r != '\t' {
+			return -1
+		}
+		return r
+	}, s)
+}
+
+type event struct {
+	rows     []instance
+	refresh  bool
+	selected instance
+	status   string
+	response string
+	err      error
+}
+
+type model struct {
+	ctx       context.Context
+	cfg       config
+	rows      []instance
+	cursor    int
+	keys      map[instance]string
+	input     textinput.Model
+	output    viewport.Model
+	mode      string
+	status    string
+	busy      bool
+}
+
+func (m model) Init() tea.Cmd {
+	return m.refresh()
+}
+
+func (m model) refresh() tea.Cmd {
+	return func() tea.Msg {
+		rows, err := list(m.ctx)
+		return event{rows: rows, refresh: true, err: err, status: "Ready"}
+	}
+}
+
+func (m model) selected() (instance, bool) {
+	if m.cursor >= 0 && m.cursor < len(m.rows) {
+		return m.rows[m.cursor], true
+	}
+	return instance{}, false
+}
+
+func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.output.Width = max(1, msg.Width-2)
+		m.output.Height = max(3, msg.Height/3)
+		return m, nil
+	case event:
+		old, _ := m.selected()
+		if msg.selected.Name != "" {
+			old = msg.selected
+		}
+		if msg.refresh {
+			m.rows = msg.rows
+			m.cursor = 0
+			for n, i := range m.rows {
+				if i == old {
+					m.cursor = n
+					break
+				}
+			}
+		}
+		m.busy = false
+		m.status = msg.status
+		if msg.err != nil {
+			m.status = "Error: " + msg.err.Error()
+		}
+		if msg.response != "" {
+			m.output.SetContent(safe(msg.response))
+			m.output.GotoTop()
+		}
+		return m, nil
+	case tea.KeyMsg:
+		if msg.String() == "ctrl+c" {
+			return m, tea.Quit
+		}
+		if m.mode != "" {
+			switch msg.String() {
+			case "esc":
+				m.mode = ""
+				m.input.Blur()
+				m.input.Reset()
+				return m, nil
+			case "enter":
+				value := strings.TrimSpace(m.input.Value())
+				mode := m.mode
+				m.mode = ""
+				m.input.Blur()
+				m.input.Reset()
+				if value == "" {
+					return m, nil
+				}
+				if mode == "spawn" {
+					fields := strings.Fields(value)
+					if len(fields) != 2 || !validName.MatchString(fields[0]) {
+						m.status = "Enter a name and port, e.g. builder 8081"
+						return m, nil
+					}
+					port, err := strconv.Atoi(fields[1])
+					if err != nil || port < 1024 || port > 65535 {
+						m.status = "Port must be 1024–65535"
+						return m, nil
+					}
+					i := instance{Name: "orqlet-" + fields[0], Port: port}
+					m.busy, m.status = true, "Spawning "+i.Name+"…"
+					return m, func() tea.Msg {
+						err := spawn(m.ctx, m.cfg, i)
+						rows, listErr := list(m.ctx)
+						if err == nil {
+							err = listErr
+						}
+						return event{rows: rows, refresh: true, selected: i, status: "Spawned " + i.Name, err: err}
+					}
+				}
+				i, ok := m.selected()
+				if !ok {
+					return m, nil
+				}
+				if mode == "key" {
+					m.keys[i] = value
+					m.status = "A2A key set for this session"
+					return m, nil
+				}
+				key := m.keys[i]
+				m.busy, m.status = true, "Waiting for "+i.Name+"…"
+				m.output.SetContent(safe(i.Name + "\nYou: " + value))
+				return m, func() tea.Msg {
+					response, err := send(m.ctx, i, key, value)
+					if err != nil {
+						return event{err: err}
+					}
+					return event{status: "Response received", response: i.Name + "\nYou: " + value + "\n\n" + response}
+				}
+			}
+		} else {
+			switch msg.String() {
+			case "q":
+				return m, tea.Quit
+			case "pgup", "pgdown":
+				var cmd tea.Cmd
+				m.output, cmd = m.output.Update(msg)
+				return m, cmd
+			}
+			if m.busy {
+				return m, nil
+			}
+			switch msg.String() {
+			case "up":
+				m.cursor = max(0, m.cursor-1)
+			case "down":
+				if m.cursor+1 < len(m.rows) {
+					m.cursor++
+				}
+			case "r":
+				m.busy, m.status = true, "Refreshing…"
+				return m, m.refresh()
+			case "n", "i", "k":
+				m.input.Reset()
+				m.input.EchoMode = textinput.EchoNormal
+				if msg.String() == "n" {
+					m.mode = "spawn"
+					m.input.Prompt = "Name and port: "
+					m.input.Placeholder = "builder 8081"
+				} else if _, ok := m.selected(); ok {
+					m.mode = "message"
+					m.input.Prompt = "Message: "
+					m.input.Placeholder = "Hello Orqlet"
+					if msg.String() == "k" {
+						m.mode = "key"
+						m.input.Prompt = "A2A key: "
+						m.input.Placeholder = ""
+						m.input.EchoMode = textinput.EchoPassword
+					}
+				} else {
+					return m, nil
+				}
+				cmd := m.input.Focus()
+				return m, cmd
+			}
+			return m, nil
+		}
+	}
+	if m.mode != "" {
+		var cmd tea.Cmd
+		m.input, cmd = m.input.Update(msg)
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m model) View() string {
+	var b strings.Builder
+	b.WriteString("ORQLET — local running instances\n\n")
+	if len(m.rows) == 0 {
+		b.WriteString("  (none)\n")
+	}
+	for n, i := range m.rows {
+		cursor := "  "
+		if n == m.cursor {
+			cursor = "> "
+		}
+		fmt.Fprintf(&b, "%s%s  %s\n", cursor, i.Name, i.url())
+	}
+	b.WriteString("\nA2A response\n" + m.output.View() + "\n")
+	b.WriteString(safe(m.status) + "\n")
+	if m.mode != "" {
+		b.WriteString(m.input.View() + "\nEnter confirm · Esc back\n")
+	} else {
+		b.WriteString("↑↓ select · n spawn · r refresh · i message · k key · PgUp/PgDn response · q quit\n")
+	}
+	return b.String()
+}
+
+func main() {
+	b, err := os.ReadFile("orqlet-tui.yaml")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	var cfg config
+	if err := yaml.Unmarshal(b, &cfg); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	if len(cfg.Compose) == 0 || cfg.Bind != "127.0.0.1" {
+		fmt.Fprintln(os.Stderr, "configure Compose files and bind: 127.0.0.1")
+		os.Exit(1)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := model{
+		ctx: ctx, cfg: cfg, keys: make(map[instance]string),
+		input: textinput.New(), output: viewport.New(78, 8),
+		busy: true, status: "Discovering…",
+	}
+	if _, err := tea.NewProgram(m).Run(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+}
