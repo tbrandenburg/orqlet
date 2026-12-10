@@ -45,6 +45,9 @@ func TestMCP(t *testing.T) {
 	if info == nil || info.ServerInfo == nil || info.ServerInfo.Name != "orqlet" {
 		t.Fatal("unexpected MCP server identity")
 	}
+	if want := os.Getenv("ORQLET_VERSION"); want != "" && info.ServerInfo.Version != want {
+		t.Fatalf("MCP server version = %q, want %q", info.ServerInfo.Version, want)
+	}
 	assertUnbranded(t, info)
 
 	tools, err := session.ListTools(ctx, nil)
