@@ -29,6 +29,11 @@ jobs:
           go-version-file: go.mod
           cache: false
 
+      - name: Vet and test
+        run: |
+          go vet -mod=mod ./...
+          go test -mod=mod ./cmd/orqlet-tui
+
       - name: Compile optional TUI
         run: go build -mod=mod -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
 
@@ -71,6 +76,53 @@ jobs:
 
       - name: Test native A2A and MCP using official Go SDKs
         run: go test -mod=mod -v -count=1 -timeout=3m ./tests/e2e
+
+      - name: Smoke test TUI in a pseudo-terminal
+        run: |
+          python3 - <<'PY'
+          import fcntl, os, pty, select, struct, subprocess, termios, time
+
+          master, slave = pty.openpty()
+          fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 40, 80, 0, 0))
+          env = dict(os.environ, TERM="xterm-256color")
+          proc = subprocess.Popen(
+              [os.path.join(os.environ["RUNNER_TEMP"], "orqlet-tui")],
+              stdin=slave, stdout=slave, stderr=slave, env=env,
+          )
+          os.close(slave)
+          pending = b""
+
+          def expect(needle, timeout=30):
+              global pending
+              deadline = time.monotonic() + timeout
+              while needle not in pending:
+                  remaining = deadline - time.monotonic()
+                  if remaining <= 0 or proc.poll() is not None:
+                      raise AssertionError(f"TUI did not display {needle!r}")
+                  if select.select([master], [], [], min(1, remaining))[0]:
+                      pending += os.read(master, 65536)
+              pending = pending.split(needle, 1)[1]
+
+          try:
+              expect(b"Ready")
+              os.write(master, b"k")
+              expect(b"A2A key:")
+              os.write(master, os.environ["ORQLET_API_KEY"].encode() + b"\r")
+              expect(b"A2A key set for this session")
+              os.write(master, b"i")
+              expect(b"Message:")
+              os.write(master, b"Hello from TUI\r")
+              expect(b"Orqlet received: Hello from TUI", timeout=120)
+              expect(b"Response received")
+              os.write(master, b"q")
+              if proc.wait(timeout=10) != 0:
+                  raise AssertionError("TUI exited unsuccessfully")
+          finally:
+              if proc.poll() is None:
+                  proc.kill()
+                  proc.wait()
+              os.close(master)
+          PY
 
       - name: Publish tested Orqlet image
         if: inputs.publish
