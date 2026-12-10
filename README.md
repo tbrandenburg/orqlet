@@ -124,6 +124,28 @@ ORQLET_API_KEY=orqlet_... ORQLET_MCP_KEY=orqlet_... go test -mod=mod -v -count=1
 
 No LLM, external database, orchestration service, or generic MCP gateway is required. Add public operations only as concrete requirements arise.
 
+## Versioning and releases
+
+Git tags are the single source of release versions. Use stable SemVer tags such as `v0.1.0`. After the PR is merged and CI is green:
+
+```sh
+git checkout main
+git pull --ff-only
+git tag -a v0.1.0 -m "Orqlet v0.1.0"
+git push origin v0.1.0
+```
+
+A tag triggers the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 images to GHCR:
+
+- `ghcr.io/tbrandenburg/orqlet:v0.1.0`
+- `ghcr.io/tbrandenburg/orqlet-engine:v0.1.0`
+
+It then creates a GitHub Release with generated notes and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows and a non-secret version setting). Extract the bundle and run `docker compose pull && docker compose up -d`; no source checkout or local build is required. The native administrative interface remains on localhost:8081. The GHCR packages must be public for anonymous pulls, or users must authenticate to GHCR.
+
+Source checkouts include `compose.override.yaml` for local builds; release bundles intentionally omit it. The public MCP server reports the tag as its version. Untagged development builds report `dev`. Versioned tags only; no mutable `latest` alias or release tooling is needed initially.
+
+The engine image redistributes upstream Dagu under its own GPL-3.0-or-later license. Release notes identify the exact upstream revision and the release includes its source archive. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
