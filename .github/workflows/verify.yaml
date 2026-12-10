@@ -32,15 +32,15 @@ jobs:
       - name: Tidy module metadata
         run: |
           go mod tidy
-          git diff -- go.mod go.sum
+          git diff --exit-code -- go.mod go.sum
 
       - name: Vet and test
         run: |
           go vet ./...
-          go test -mod=mod ./cmd/orqlet-tui
+          go test ./cmd/orqlet-tui
 
       - name: Compile optional TUI
-        run: go build -mod=mod -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
+        run: go build -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
 
       - name: Build Orqlet image
         run: docker compose build
@@ -80,7 +80,7 @@ jobs:
           echo "ORQLET_MCP_KEY=$mcp" >> "$GITHUB_ENV"
 
       - name: Test native A2A and MCP using official Go SDKs
-        run: go test -mod=mod -v -count=1 -timeout=3m ./tests/e2e
+        run: go test -v -count=1 -timeout=3m ./tests/e2e
 
       - name: Smoke test TUI in a pseudo-terminal
         run: |

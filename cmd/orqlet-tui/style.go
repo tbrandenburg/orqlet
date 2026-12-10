@@ -82,9 +82,32 @@ func footer(mode string, width int) string {
 	return strings.Join(append(lines, line), "\n")
 }
 
-// Keep the selected instance visible even when the terminal is short.
+// Reserve room for the three frames, two panel headings, status and footer.
+func (m model) fixedRows() int {
+	width := max(1, m.width)
+	rows := 9 + lipgloss.Height(statusLine(m, width)) + lipgloss.Height(footer(m.mode, width))
+	if m.mode != "" {
+		rows += 4 // prompt heading, input and border
+	}
+	return rows
+}
+
+// Allow one instance row and one response row, including when a prompt
+// opens or the status grows to two lines.
+func (m model) minimumHeight() int {
+	width := max(1, m.width)
+	normal := 11 + lipgloss.Height(footer("", width))
+	prompt := 15 + lipgloss.Height(footer("message", width))
+	return max(normal, prompt) + 2
+}
+
+func (m model) tooShort() bool {
+	return m.height < m.minimumHeight()
+}
+
+// Keep the selected instance visible without consuming the response area.
 func (m model) rowRange() (int, int) {
-	count := min(len(m.rows), max(1, m.height/4))
+	count := min(len(m.rows), max(1, min(m.height/4, m.height-m.fixedRows()-1)))
 	start := max(0, m.cursor-count+1)
 	return start, min(len(m.rows), start+count)
 }
@@ -98,17 +121,19 @@ func (m *model) resize() {
 	m.output.Width = inner
 	m.input.Width = max(1, inner-1) // leave room for the input cursor
 	start, end := m.rowRange()
-	// Three frames, two panel headings, up to two status lines, footer.
-	reserved := 10 + max(1, end-start) + lipgloss.Height(footer(m.mode, width))
-	if m.mode != "" {
-		reserved += 4 // prompt heading, input and border
-	}
+	reserved := m.fixedRows() + max(1, end-start)
 	m.output.Height = max(1, m.height-reserved)
 	m.output.SetYOffset(m.output.YOffset)
 }
 
 func (m model) View() string {
 	width := max(1, m.width)
+	if m.tooShort() {
+		notice := title.Render("ORQLET") + "\n" +
+			muted.Render(fmt.Sprintf("Terminal too short. Resize to at least %d rows.", m.minimumHeight())) + "\n" +
+			statusLine(m, width) + "\n" + muted.Render("Ctrl+C quit")
+		return lipgloss.NewStyle().MaxHeight(max(1, m.height)).Render(fit(notice, width))
+	}
 	m.resize()
 	inner := m.output.Width
 	header := framed(box, title.Render("ORQLET")+"  "+muted.Render(fmt.Sprintf("%d instances · local", len(m.rows))), width)
@@ -145,5 +170,5 @@ func (m model) View() string {
 		sections = append(sections, framed(boxActive, title.Render(heading)+"\n"+input.View(), width))
 	}
 	sections = append(sections, footer(m.mode, width))
-	return fit(lipgloss.JoinVertical(lipgloss.Left, sections...), width)
+	return lipgloss.NewStyle().MaxHeight(max(1, m.height)).Render(fit(lipgloss.JoinVertical(lipgloss.Left, sections...), width))
 }

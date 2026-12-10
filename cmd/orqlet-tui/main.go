@@ -481,6 +481,14 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.String() == "ctrl+c" {
 			return m, tea.Quit
 		}
+		// Pause keyboard actions while the normal UI cannot fit. A resize
+		// restores the same selection, prompt and response.
+		if m.tooShort() {
+			if m.mode == "" && msg.String() == "q" {
+				return m, tea.Quit
+			}
+			return m, nil
+		}
 		if m.mode != "" {
 			switch msg.String() {
 			case "esc":
@@ -547,6 +555,7 @@ func (m model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			case "q":
 				return m, tea.Quit
 			case "pgup", "pgdown":
+				m.resize()
 				var cmd tea.Cmd
 				m.output, cmd = m.output.Update(msg)
 				return m, cmd

@@ -124,3 +124,59 @@ func TestPromptModes(t *testing.T) {
 		}
 	}
 }
+
+func TestViewHeights(t *testing.T) {
+	for _, width := range []int{20, 40, 80, 120} {
+		for _, height := range []int{1, 6, 12, 16, 18, 24, 40} {
+			t.Run(fmt.Sprintf("%dx%d", width, height), func(t *testing.T) {
+				m := viewModel()
+				for i := 0; i < 30; i++ {
+					m.rows = append(m.rows, instance{Name: fmt.Sprintf("orqlet-%d", i), Port: 8080 + i})
+				}
+				m.cursor = len(m.rows) - 1
+				m.output.SetContent(strings.Repeat("response\n", 50))
+				next, _ := m.Update(tea.WindowSizeMsg{Width: width, Height: height})
+				m = next.(model)
+				for _, mode := range []string{"", "message", "key", "spawn"} {
+					m.mode = mode
+					m.input.Prompt = "Message: "
+					m.input.SetValue("draft")
+					for _, status := range []string{"Ready", "Error: " + strings.Repeat("long diagnostic ", 40)} {
+						m.status = status
+						view := m.View()
+						assertWidth(t, view, width)
+						if got := lipgloss.Height(view); got > height {
+							t.Fatalf("mode %q: rendered %d rows, terminal has %d", mode, got, height)
+						}
+						if width >= 40 && height >= 24 && !strings.Contains(view, "orqlet-29") {
+							t.Fatal("selected instance is not visible")
+						}
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestShortTerminalPreservesPrompt(t *testing.T) {
+	m := viewModel()
+	m.rows = []instance{{Name: "orqlet", Port: 8080}}
+	next, _ := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("i")})
+	m = next.(model)
+	m.input.SetValue("draft")
+	next, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 6})
+	m = next.(model)
+	if !strings.Contains(m.View(), "Terminal too short") {
+		t.Fatal("missing resize notice")
+	}
+	next, cmd := m.Update(tea.KeyMsg{Type: tea.KeyEnter})
+	m = next.(model)
+	if cmd != nil || m.mode != "message" || m.input.Value() != "draft" {
+		t.Fatal("hidden prompt accepted input or lost its draft")
+	}
+	next, _ = m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	m = next.(model)
+	if !strings.Contains(m.View(), "draft") || m.mode != "message" {
+		t.Fatal("resize did not restore the prompt")
+	}
+}
