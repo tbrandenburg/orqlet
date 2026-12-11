@@ -46,7 +46,11 @@ jobs:
         run: docker compose build orqlet
 
       - name: Verify installed OpenCode
-        run: docker run --rm --entrypoint /usr/local/bin/opencode "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" --version | grep -Fx 2.5.1
+        run: |
+          set -euo pipefail
+          version=$(docker run --rm --entrypoint /usr/local/bin/opencode "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" --version 2>&1)
+          printf '%s\n' "$version"
+          grep -Fx 'opencode v2.5.1' <<< "$version"
 
       - name: Validate native harness workflow
         run: |
