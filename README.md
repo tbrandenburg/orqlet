@@ -87,6 +87,16 @@ Each Orqlet can pull secrets from an external, centrally managed Key Vault using
 
 Only trusted runtime components receive resolved secrets; agents use mediated MCP capabilities and cannot access the vault or bootstrap credentials directly. Central rotation takes effect on subsequent resolutions. Reuse native secret providers. Vault integration, fleet management and execution isolation are target designs, not validated features.
 
+### Shared services (optional)
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/extended-architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/extended-architecture-light.svg">
+  <img alt="Extended Orqlet architecture: optional fleet management, GitOps, Key Vault, shared session storage, observability, artifact storage, backup, knowledge, model access and identity services, with separate A2A coordination" src="docs/diagrams/extended-architecture-light.svg">
+</picture>
+
+Keep workflow and A2A task state instance-local. Optional shared services provide portable conversation context, observability (logs, metrics and traces), artifact storage and backup. Knowledge stores, model gateways and identity providers may be added when needed. Use scoped access and MCP for agent-facing capabilities; telemetry must exclude secrets and should not block execution. Shared conversation context does not imply portable in-flight workflows. These integrations are target designs, not validated features.
+
 ## Message execution
 
 An A2A message starts a workflow: agents reason as needed, deterministic steps verify results, and the workflow persists the response and artifacts before completion. Build/test workflows need no model; final LLM synthesis is optional.
