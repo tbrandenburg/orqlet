@@ -96,13 +96,13 @@ func TestResolveSpawnCredentialsCompose(t *testing.T) {
 	writeEnv("ORQLET_ADMIN_USERNAME=local-admin\nORQLET_ADMIN_PASSWORD='literal $value # test'\n")
 	got, err := resolve()
 	if err != nil || got.Username != "local-admin" || got.Password != "literal $value # test" {
-		t.Fatal("Compose .env credentials were not preserved")
+		t.Fatalf("Compose .env credentials were not preserved: error=%v, username matches=%t, password length=%d (want %d)", err, got.Username == "local-admin", len(got.Password), len("literal $value # test"))
 	}
 	t.Setenv("ORQLET_ADMIN_USERNAME", "shell-admin")
-	t.Setenv("ORQLET_ADMIN_PASSWORD", "shell$password$literal=with spaces")
+	t.Setenv("ORQLET_ADMIN_PASSWORD", "shell\x24\x24password\x24literal=with spaces")
 	got, err = resolve()
-	if err != nil || got.Username != "shell-admin" || got.Password != "shell$password$literal=with spaces" {
-		t.Fatal("shell environment did not override .env")
+	if err != nil || got.Username != "shell-admin" || got.Password != "shell\x24\x24password\x24literal=with spaces" {
+		t.Fatalf("shell environment did not override .env: error=%v, username matches=%t, password length=%d (want %d)", err, got.Username == "shell-admin", len(got.Password), len("shell\x24\x24password\x24literal=with spaces"))
 	}
 	for _, name := range []string{"ORQLET_ADMIN_USERNAME", "ORQLET_ADMIN_PASSWORD"} {
 		if err := os.Unsetenv(name); err != nil {

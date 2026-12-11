@@ -242,8 +242,8 @@ func resolveSpawnCredentials(ctx context.Context, args, env []string) (credentia
 	// Compose config escapes literal dollars in rendered JSON so the output
 	// can be reused as a Compose file. Undo exactly that serialization layer.
 	return initialCredentials(
-		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_USERNAME"], "$", "$"),
-		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_PASSWORD"], "$", "$"),
+		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_USERNAME"], "\x24\x24", "\x24"),
+		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_PASSWORD"], "\x24\x24", "\x24"),
 	)
 }
 
