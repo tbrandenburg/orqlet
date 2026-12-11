@@ -99,9 +99,9 @@ func TestResolveSpawnCredentialsCompose(t *testing.T) {
 		t.Fatal("Compose .env credentials were not preserved")
 	}
 	t.Setenv("ORQLET_ADMIN_USERNAME", "shell-admin")
-	t.Setenv("ORQLET_ADMIN_PASSWORD", "shell-password")
+	t.Setenv("ORQLET_ADMIN_PASSWORD", "shell$password$literal=with spaces")
 	got, err = resolve()
-	if err != nil || got.Username != "shell-admin" || got.Password != "shell-password" {
+	if err != nil || got.Username != "shell-admin" || got.Password != "shell$password$literal=with spaces" {
 		t.Fatal("shell environment did not override .env")
 	}
 	for _, name := range []string{"ORQLET_ADMIN_USERNAME", "ORQLET_ADMIN_PASSWORD"} {

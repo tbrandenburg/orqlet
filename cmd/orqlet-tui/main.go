@@ -239,9 +239,11 @@ func resolveSpawnCredentials(ctx context.Context, args, env []string) (credentia
 	if !ok {
 		return credentials{}, errors.New("Compose configuration has no orqlet service")
 	}
+	// Compose config escapes literal dollars in rendered JSON so the output
+	// can be reused as a Compose file. Undo exactly that serialization layer.
 	return initialCredentials(
-		service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_USERNAME"],
-		service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_PASSWORD"],
+		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_USERNAME"], "$", "$"),
+		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_PASSWORD"], "$", "$"),
 	)
 }
 
