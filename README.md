@@ -152,7 +152,7 @@ CI tests the image with a deterministic test-only DAG, fresh state and scoped cr
 ORQLET_LIVE_INFERENCE=1 ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
 ```
 
-OpenCode chooses its own default model, with no configured model or provider API key. A fresh unauthenticated deployment depends on upstream free inference availability. Its native background service starts on demand and is reused; data persists under `/var/lib/dagu/opencode` in each instance's volume. Prompts are independent sessions. OpenCode runs under a separate non-sudo user with a clean environment and managed text-only tool policy. This is not a complete OS sandbox: use synthetic/public prompts only and do not deploy as a multi-tenant service. Go is used for tests and the optional host-side TUI.
+OpenCode chooses its own default model, with no configured model or provider API key. A fresh unauthenticated deployment depends on upstream free inference availability. Its native background service starts on demand and is reused; session data persists in each instance's volume via `XDG_DATA_HOME`. Prompts start independent sessions. OpenCode runs as Dagu's runtime user with default tool permissions; agent isolation is not yet implemented. Use only trusted prompts in local development. Go is used for tests and the optional host-side TUI.
 
 ### Local TUI
 
