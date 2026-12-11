@@ -1,7 +1,7 @@
 name: orqlet
 description: OpenCode-powered Orqlet main workflow
 
-shell: bash
+working_dir: /home/dagu
 
 params:
   - name: PROMPT
@@ -12,14 +12,10 @@ outputs:
 
 steps:
   - id: reply
-    run: |
-      set -euo pipefail
-      # OpenCode starts or reuses its native background service.
-      # Only assistant text events form the result; JSON preserves newlines.
-      answer=$(printf '%s' "$PROMPT" |
-        opencode run --format json |
-        jq -sec '[.[] | select(.type == "text") | .part.text] | join("") | select(length > 0)')
-      printf 'answer=%s\n' "$answer" >> "$DAGU_OUTPUT_FILE"
-    outputs:
-      - name: answer
-        type: json
+    action: harness.run
+    with:
+      provider: opencode
+      managed: true
+      prompt: "${params.PROMPT}"
+    stdout:
+      outputs: answer

@@ -48,6 +48,12 @@ jobs:
       - name: Verify installed OpenCode
         run: docker run --rm --entrypoint /usr/local/bin/opencode "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" --version | grep -Fx 2.5.1
 
+      - name: Validate native harness workflow
+        run: |
+          docker run --rm --entrypoint /usr/local/bin/dagu \
+            -v "$PWD/dags:/var/lib/dagu/dags:ro" \
+            "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" validate /var/lib/dagu/dags/orqlet.yaml
+
       - name: Start Orqlet using deployment manifest
         run: |
           set -euo pipefail
@@ -144,10 +150,15 @@ jobs:
           docker compose -f compose.yaml up --no-build --pull never --force-recreate -d
           curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL http://127.0.0.1:8080/ >/dev/null
           go test -v -count=1 -timeout=5m -run '^TestOrqlet$' ./tests/e2e
-          first=$(docker compose -f compose.yaml exec -T -u dagu -e HOME=/home/dagu orqlet opencode service status)
-          [[ -n "$first" && "$first" != stopped ]]
+          # Dagu owns a private OpenCode serve process, not the CLI's registered service.
+          container=$(docker compose -f compose.yaml ps -q orqlet)
+          server_pid() {
+            docker top "$container" -eo pid,args | awk '$2 ~ /(^|\/)opencode$/ && $3 == "serve" {print $1}'
+          }
+          first=$(server_pid)
+          [[ "$first" =~ ^[0-9]+$ ]]
           go test -v -count=1 -timeout=5m -run '^TestOrqlet$' ./tests/e2e
-          second=$(docker compose -f compose.yaml exec -T -u dagu -e HOME=/home/dagu orqlet opencode service status)
+          second=$(server_pid)
           [[ "$first" == "$second" ]]
 
       - name: Report live inference smoke result

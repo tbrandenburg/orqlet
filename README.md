@@ -123,7 +123,7 @@ Independent A2A responsiveness during backend failure requires a separate failur
 
 ## Project status
 
-Early-stage proof of concept: one Linux/amd64 Orqlet container combines unmodified pinned Dagu with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger an OpenCode prompt and return its text as a workflow result; MCP and UI remain native. No custom application server.
+Early-stage proof of concept: one Linux/amd64 Orqlet container combines unmodified pinned Dagu with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with managed OpenCode and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
 
 ### Run locally
 
@@ -152,7 +152,7 @@ CI tests the image with a deterministic test-only DAG, fresh state and scoped cr
 ORQLET_LIVE_INFERENCE=1 ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
 ```
 
-OpenCode chooses its own default model, with no configured model or provider API key. A fresh unauthenticated deployment depends on upstream free inference availability. Its native background service starts on demand and is reused; session data persists in each instance's volume via `XDG_DATA_HOME`. Prompts start independent sessions. OpenCode runs as Dagu's runtime user with default tool permissions; agent isolation is not yet implemented. Use only trusted prompts in local development. Go is used for tests and the optional host-side TUI.
+OpenCode chooses its own default model, with no configured model or provider API key. A fresh unauthenticated deployment depends on upstream free inference availability. Dagu starts and reuses a private managed OpenCode server on demand, with native agent timelines and session handling. Session data persists in each instance's volume via `XDG_DATA_HOME`; prompts start independent sessions. OpenCode runs as Dagu's runtime user; no custom tool permissions or agent isolation are configured. Use only trusted prompts in local development. Go is used for tests and the optional host-side TUI.
 
 ### Local TUI
 
