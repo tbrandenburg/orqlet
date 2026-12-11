@@ -166,7 +166,7 @@ Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects th
 
 Use arrow keys to select an instance, `n` to spawn (name and unused port, e.g. `builder 8081`), `r` to refresh, `i` to send an A2A message, `k` to enter a scoped A2A key for the session, and `q` to quit. Page Up/Down scrolls the response. Messages are independent; quitting does not stop containers or cancel tasks.
 
-Spawn creates a separate Compose project and volume, shares read-only DAGs and provisions an administrator and A2A-only operator key via Dagu's native API. Keep the ignored `.orqlet-tui/` credential files private. Failed provisioning retains the project and recovery credentials for manual recovery; use `k` to replace a scoped key. Deletion and rotation are manual.
+Spawn creates a separate Compose project and volume and shares read-only DAGs. It uses both administrator credentials from the resolved Compose environment (`.env` or shell overrides), or generates an individual `orqlet-admin` password if both are empty. Setting only one is an error. Reusing an administrator password is convenient for local development but unique credentials are safer. Each instance still gets its own scoped A2A operator key via Dagu's native API. Existing accounts are unchanged. Keep the ignored `.orqlet-tui/` credential files private. Failed provisioning retains the project and recovery credentials for manual recovery; use `k` to replace a scoped key. Deletion and rotation are manual.
 
 The TUI discovers running local IPv4-published Compose `orqlet` services. Stop an instance with `docker compose -p orqlet-builder down` (retains data). Use a new name rather than bootstrap over existing data. The TUI is not bundled in the container or release.
 
