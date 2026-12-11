@@ -1,0 +1,59 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="970" height="530" viewBox="0 0 970 530" role="img" aria-labelledby="title desc">
+  <title id="title">Optional fleet management plane</title>
+  <desc id="desc">An authenticated administrator manages container lifecycle and GitOps through existing tooling and secrets through the native Key Vault interface. Each Orqlet has an individual identity, independent state and native administration. Orqlets initiate secret retrieval; optional A2A coordination is separate from management.</desc>
+  <defs>
+    <marker id="neutral" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#8b949e"/></marker>
+    <marker id="teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#56d4c2"/></marker>
+    <marker id="violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10Z" fill="#c4a7ff"/></marker>
+  </defs>
+  <g font-family="system-ui, -apple-system, Segoe UI, sans-serif">
+    <rect width="970" height="530" rx="12" fill="#0d1117"/>
+    <text x="24" y="30" text-anchor="start" font-size="20" font-weight="600" fill="#e6edf3">Optional fleet management plane</text>
+    <rect x="325" y="48" width="320" height="58" rx="9" fill="#161b22" stroke="#8b949e" stroke-width="1.4"/>
+    <text x="485" y="72" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Human administrator</text>
+    <text x="485" y="91" text-anchor="middle" font-size="13" font-weight="400" fill="#a7b3c2">Authenticated management access</text>
+
+    <path d="M485 106 V122 H245 V142" fill="none" stroke="#8b949e" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#neutral)"/>
+    <path d="M485 122 H725 V142" fill="none" stroke="#8b949e" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#neutral)"/>
+
+    <rect x="50" y="142" width="390" height="82" rx="9" fill="#161b22" stroke="#8b949e" stroke-width="1.4"/>
+    <text x="245" y="165" text-anchor="middle" font-size="17" font-weight="600" fill="#e6edf3">Fleet management</text>
+    <text x="245" y="185" text-anchor="middle" font-size="14" font-weight="400" fill="#e6edf3">Docker / Kubernetes · GitOps controller</text>
+    <text x="245" y="205" text-anchor="middle" font-size="12" font-weight="400" fill="#a7b3c2">Lifecycle, health, revisions and workload identities</text>
+
+    <rect x="530" y="142" width="390" height="82" rx="9" fill="#28203e" stroke="#c4a7ff" stroke-width="1.4"/>
+    <text x="725" y="165" text-anchor="middle" font-size="17" font-weight="600" fill="#e6edf3">Key Vault</text>
+    <text x="725" y="185" text-anchor="middle" font-size="14" font-weight="400" fill="#e6edf3">Native administration UI / API</text>
+    <text x="725" y="205" text-anchor="middle" font-size="12" font-weight="400" fill="#a7b3c2">Secrets, access policies, rotation and audit</text>
+
+    <path d="M245 224 V284" fill="none" stroke="#8b949e" stroke-width="1.7" stroke-linejoin="round" marker-end="url(#neutral)"/>
+    <text x="257" y="249" text-anchor="start" font-size="13" font-weight="600" fill="#a7b3c2">Lifecycle + GitOps</text>
+    <text x="257" y="266" text-anchor="start" font-size="12" font-weight="400" fill="#a7b3c2">Scoped identity at deployment</text>
+
+    <path d="M725 284 V224" fill="none" stroke="#c4a7ff" stroke-width="1.7" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#violet)"/>
+    <text x="737" y="249" text-anchor="start" font-size="13" font-weight="600" fill="#c4a7ff">Secret pull</text>
+    <text x="737" y="266" text-anchor="start" font-size="12" font-weight="400" fill="#a7b3c2">Per-instance identity</text>
+
+    <rect x="25" y="284" width="920" height="126" rx="9" fill="none" stroke="#8b949e" stroke-width="1.4" stroke-dasharray="6 5"/>
+    <text x="44" y="305" text-anchor="start" font-size="13" font-weight="600" fill="#a7b3c2">Independent Orqlet fleet</text>
+
+    <rect x="45" y="318" width="270" height="77" rx="9" fill="#123330" stroke="#56d4c2" stroke-width="1.4"/>
+    <text x="180" y="341" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Orqlet A</text>
+    <text x="180" y="359" text-anchor="middle" font-size="13" font-weight="400" fill="#e6edf3">Own identity, runtime and state</text>
+    <text x="180" y="378" text-anchor="middle" font-size="12" font-weight="400" fill="#a7b3c2">Native UI / API · A2A · MCP</text>
+    <rect x="350" y="318" width="270" height="77" rx="9" fill="#123330" stroke="#56d4c2" stroke-width="1.4"/>
+    <text x="485" y="341" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Orqlet B</text>
+    <text x="485" y="359" text-anchor="middle" font-size="13" font-weight="400" fill="#e6edf3">Own identity, runtime and state</text>
+    <text x="485" y="378" text-anchor="middle" font-size="12" font-weight="400" fill="#a7b3c2">Native UI / API · A2A · MCP</text>
+    <rect x="655" y="318" width="270" height="77" rx="9" fill="#123330" stroke="#56d4c2" stroke-width="1.4"/>
+    <text x="790" y="341" text-anchor="middle" font-size="16" font-weight="600" fill="#e6edf3">Orqlet C</text>
+    <text x="790" y="359" text-anchor="middle" font-size="13" font-weight="400" fill="#e6edf3">Own identity, runtime and state</text>
+    <text x="790" y="378" text-anchor="middle" font-size="12" font-weight="400" fill="#a7b3c2">Native UI / API · A2A · MCP</text>
+    <path d="M485 410 V448" fill="none" stroke="#56d4c2" stroke-width="1.7" stroke-linejoin="round" marker-start="url(#teal)" marker-end="url(#teal)"/>
+    <text x="500" y="432" text-anchor="start" font-size="13" font-weight="600" fill="#56d4c2">A2A</text>
+    <rect x="285" y="448" width="400" height="45" rx="9" fill="#123330" stroke="#56d4c2" stroke-width="1.4"/>
+    <text x="485" y="467" text-anchor="middle" font-size="15" font-weight="600" fill="#e6edf3">Agent coordination (optional)</text>
+    <text x="485" y="484" text-anchor="middle" font-size="12" font-weight="400" fill="#a7b3c2">Independent of the management plane</text>
+    <text x="24" y="516" text-anchor="start" font-size="12" font-weight="400" fill="#a7b3c2">Reuse native tooling; no central manager is required for standalone execution.</text>
+  </g>
+</svg>

@@ -59,6 +59,12 @@ The external layer coordinates; each Orqlet owns local execution and task state.
 
 ### Fleet management (optional)
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/fleet-management-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/diagrams/fleet-management-light.svg">
+  <img alt="Optional management plane: administrators manage the fleet and Key Vault through native interfaces; independent Orqlets pull authorized secrets and coordinate separately over A2A" src="docs/diagrams/fleet-management-light.svg">
+</picture>
+
 A separate management plane can manage all Orqlet instances through Docker or Kubernetes: provision, monitor, upgrade, roll back and decommission containers, reconcile GitOps configuration and provision or revoke scoped workload identities. Use native interfaces for individual Orqlets and Key Vault administration (secrets, rotation, access policies and audit). Reuse existing tooling rather than build a custom management server. Fleet management is independent of A2A coordination and is not required for standalone execution.
 
 ### GitOps: agent-in-a-repository
