@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+# Keep Dagu credentials, run parameters and output-file paths out of the
+# OpenCode client and its reusable background server environment.
+exec sudo -n -H -u orqlet-agent -- /bin/sh -c '
+    cd /var/lib/dagu/opencode/workspace
+    exec env -i HOME=/var/lib/dagu/opencode USER=orqlet-agent LOGNAME=orqlet-agent PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 /usr/local/bin/opencode "$@"
+' sh "$@"

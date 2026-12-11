@@ -1,0 +1,5 @@
+# Test the protocol surfaces deterministically before switching to the real DAG.
+services:
+  orqlet:
+    volumes:
+      - ./tests/fixtures/dags:/var/lib/dagu/dags:ro
