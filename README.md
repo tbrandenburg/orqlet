@@ -10,7 +10,7 @@
 
 **Minimal by design. Composable by protocol.**
 
-Orqlet is a planned lightweight, cloud-agnostic agent distribution composed of selected open-source products for autonomous software engineering, building, testing and automation.
+Orqlet is a lightweight, cloud-agnostic agent distribution in development for autonomous software engineering, building, testing and automation, composed of open-source products.
 
 ## Core principles
 
@@ -23,7 +23,7 @@ Orqlet is a planned lightweight, cloud-agnostic agent distribution composed of s
 
 ## Target architecture
 
-The proposed design is workflow-first: deterministic orchestration manages execution state, retries and verification; the main agent and subagents provide probabilistic reasoning when needed. The initial proof of concept uses Dagu as its workflow engine.
+The target architecture is workflow-first: deterministic orchestration handles state, retries and verification; agents reason when needed. The proof of concept uses Dagu as its workflow engine.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/architecture-dark.svg">
@@ -31,20 +31,15 @@ The proposed design is workflow-first: deterministic orchestration manages execu
   <img alt="Orqlet workflow-first architecture, A2A and MCP protocol boundaries, and optional Dagu Web UI" src="docs/diagrams/architecture-light.svg">
 </picture>
 
-- **Inbound A2A:** the agent interface for conversation, task delegation and results.
-- **Inbound MCP:** a deterministic, read-only operations interface in the initial deployment. The public contract uses Orqlet or generic names rather than engine-specific tools or resource URIs. Avoid duplicating A2A task operations.
-- **Internal MCP gateway:** mediates access to external capabilities for workflows and agent subprocesses, including multiple upstream MCP gateways.
-- **Outbound A2A (optional):** delegates objectives to remote agents.
-
-- **Dagu Web UI (optional):** native human administration over HTTPS, separate from the A2A and MCP application interfaces.
+- **Inbound A2A:** conversation, task delegation and results.
+- **Inbound MCP:** initially read-only operations, with generic public tool/resource names rather than engine-specific contracts. Do not duplicate A2A task operations.
+- **Internal MCP gateway:** mediates external capabilities for workflows and agents, including multiple upstream gateways.
+- **Outbound A2A (optional):** delegation to remote agents.
+- **Dagu Web UI (optional):** native administration, separate from application interfaces.
 
 ### Optional human administration
 
-If Dagu is selected, its [native Web UI](https://docs.dagu.sh/overview/web-ui) may be exposed explicitly for authorized administrators to maintain workflow definitions and schedules, inspect execution history and logs, start or retry runs, and manage runtime profiles and [secret references](https://docs.dagu.sh/web-ui/secrets), including creating and rotating Dagu-managed secrets where supported. External secret stores remain managed through their own authorized mechanisms.
-
-The UI is private by default and is not required for agent execution. Enable access only when needed, with authentication, appropriate role-based permissions, HTTPS and restricted administrative network access. Do not expose the UI or its underlying administrative API to ordinary agent callers. This is an explicit management-plane exception to the MCP/A2A-only application boundary; it must not provide a bypass for agent subprocesses.
-
-Docker or Kubernetes manages the deployment lifecycle. Reuse Dagu's native UI rather than building a custom UI or management API.
+Reuse Dagu's [native Web UI](https://docs.dagu.sh/overview/web-ui) for workflows, schedules, logs, retries, runtime profiles and [local secrets](https://docs.dagu.sh/web-ui/secrets). Keep it private by default; require HTTPS, authentication, scoped roles and restricted administrative network access. Neither the UI nor its API may bypass the MCP/A2A boundary for agents.
 
 ## Fleet orchestration
 
@@ -56,24 +51,23 @@ Orqlet can operate independently or as one of many autonomous execution units co
   <img alt="Optional durable A2A fleet orchestration with a GitOps-managed agent repository for each independent Orqlet instance" src="docs/diagrams/fleet-light.svg">
 </picture>
 
-- **[Agentiplex](https://github.com/tbrandenburg/agentiplex):** durable agent middleware for discovery, messaging, shared coordination state and collaboration between independent agents.
-- **[Temporal](https://temporal.io/) or an equivalent durable workflow engine:** cross-Orqlet process orchestration, timers, retries and recovery through A2A client activities or an appropriate adapter.
-- **A2A:** the boundary for skill discovery, delegation, task status, cancellation and result retrieval. The upper layer does not need access to Orqlet's internal workflow engine, MCP gateway or administrative UI.
-- **Each Orqlet:** owns local execution, agent reasoning, deterministic build/test steps, task state and mediated access to its MCP capabilities.
+- **[Agentiplex](https://github.com/tbrandenburg/agentiplex):** durable agent discovery, messaging and shared coordination state.
+- **[Temporal](https://temporal.io/) or equivalent:** durable cross-agent workflows, timers, retries and recovery via A2A.
+- **A2A:** skill discovery, delegation, task status, cancellation and results.
 
-The external layer owns cross-agent coordination; each Orqlet owns local execution. Persist task identifiers and correlate retries with existing tasks to avoid duplicate side effects. Durable messaging or workflow replay alone does not guarantee exactly-once execution. Docker or Kubernetes remains responsible for infrastructure lifecycle management.
+The external layer coordinates; each Orqlet owns local execution and task state. Persist task identifiers and correlate retries to avoid duplicate side effects; durable messaging alone does not guarantee exactly-once execution. Agentiplex and Temporal are optional, illustrative integrations, not validated deployments.
 
-Agentiplex and Temporal are illustrative alternatives, not required dependencies. Their integration with Orqlet is a target design, not an implemented or validated deployment.
+### Fleet management (optional)
+
+A separate management plane can manage all Orqlet instances through Docker or Kubernetes: provision, monitor, upgrade, roll back and decommission containers, reconcile GitOps configuration and provision or revoke scoped workload identities. Use native interfaces for individual Orqlets and Key Vault administration (secrets, rotation, access policies and audit). Reuse existing tooling rather than build a custom management server. Fleet management is independent of A2A coordination and is not required for standalone execution.
 
 ### GitOps: agent-in-a-repository
 
-Each Orqlet is driven by a declarative, version-controlled agent repository that defines its desired behavior and configuration independently of the runtime distribution. Different instances can use different repositories or pinned revisions of a shared definition.
+Each Orqlet uses a version-controlled agent repository (distinct from repositories it works on), containing identity, instructions, skills, prompts, workflows, subagents, MCP configuration, execution policies, model settings and secret references. Instances may use different repositories or pinned revisions. Secret values and mutable execution state stay outside Git.
 
-An agent repository may contain identity and role instructions, skills, prompts, workflow definitions, subagent definitions, MCP gateway configuration, execution policies, model configuration and references to secrets. Actual secret values and mutable execution state remain outside Git. The agent definition repository is distinct from repositories the agent works on as part of engineering tasks.
+An external GitOps mechanism reconciles approved revisions via Docker or Kubernetes and records the applied revision for rollback. Synchronization belongs to the management plane, not agent subprocesses. Reflect persistent administrative configuration changes in Git.
 
-An external GitOps deployment mechanism reconciles approved Git revisions into each Orqlet's runtime configuration, using standard Docker or Kubernetes mechanisms. Record the applied revision for reproducibility and rollback. Repository synchronization belongs to the management plane; it does not grant agent subprocesses direct Git or network access. Runtime changes made through the optional administrative UI should be reflected in Git before becoming lasting desired configuration.
-
-**A2A delegates work; GitOps defines the agent; MCP provides capabilities.** The durable fleet coordination layer remains independent of the GitOps mechanism. No particular repository schema, reconciler or additional infrastructure is prescribed until needed.
+**A2A delegates work; GitOps defines the agent; MCP provides capabilities.**
 
 ### Centralized secrets (optional)
 
@@ -85,13 +79,11 @@ Each Orqlet can pull secrets from an external, centrally managed Key Vault using
   <img alt="Pull-based secret resolution: Orqlet authenticates to the Key Vault at workflow startup, retrieves authorized secrets and supplies them only to trusted workflow steps" src="docs/diagrams/secrets-light.svg">
 </picture>
 
-The trusted workflow runtime resolves referenced secrets at run time and supplies them only to authorized consumers. Agent subprocesses must not have direct access to the vault or its bootstrap credentials; use mediated MCP capabilities for external service access. Central rotation takes effect on subsequent secret resolutions. The Key Vault is an optional infrastructure dependency, independent of the Orqlet deployment lifecycle and the MCP/A2A application interfaces. Reuse native secret providers rather than building a custom secret service.
-
-This is a target design; external vault integration and execution isolation remain to be validated.
+Only trusted runtime components receive resolved secrets; agents use mediated MCP capabilities and cannot access the vault or bootstrap credentials directly. Central rotation takes effect on subsequent resolutions. Reuse native secret providers. Vault integration, fleet management and execution isolation are target designs, not validated features.
 
 ## Message execution
 
-An A2A message starts a workflow. The main agent reasons within the workflow, subagents are invoked as needed, and deterministic steps verify results. The workflow persists the final response and artifacts before reporting completion. Explicit build and test workflows do not require a model; final LLM synthesis is optional when structured results suffice.
+An A2A message starts a workflow: agents reason as needed, deterministic steps verify results, and the workflow persists the response and artifacts before completion. Build/test workflows need no model; final LLM synthesis is optional.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/sequence-dark.svg">
@@ -99,11 +91,11 @@ An A2A message starts a workflow. The main agent reasons within the workflow, su
   <img alt="Asynchronous A2A SendMessage sequence from durable task acceptance to final task response" src="docs/diagrams/sequence-light.svg">
 </picture>
 
-Chat can use the same execution model with a blocking response where appropriate. Task acceptance must be durable; task-to-run mapping and retry idempotency need validation.
+Chat may use a blocking response. Durable task acceptance, task-to-run mapping and retry idempotency require validation.
 
 ## Resilience
 
-A2A protocol handling must not require an LLM. If the model is unavailable, reasoning can retry within a bounded budget while independent deterministic work remains possible. If the workflow backend is unavailable, the A2A adapter should return an accurate protocol error rather than acknowledge unrecorded work or fabricate status.
+A2A handling must not require an LLM. If the model fails, retry reasoning within a bounded budget while independent deterministic work continues. If the workflow backend fails, return a protocol error rather than acknowledge unrecorded work.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/diagrams/resilience-dark.svg">
@@ -111,7 +103,7 @@ A2A protocol handling must not require an LLM. If the model is unavailable, reas
   <img alt="Graceful degradation during LLM and workflow engine outages" src="docs/diagrams/resilience-light.svg">
 </picture>
 
-Independent A2A responsiveness during workflow engine failure requires a separate failure boundary. The optional Dagu Web UI depends on its server and is not an independent availability mechanism. Native A2A support, durable state, retry behavior and MCP-mediated model access must be validated against the selected OSS products.
+Independent A2A responsiveness during backend failure requires a separate failure boundary; Dagu's native UI is not one. Validate native A2A behavior, durable state, retries and MCP-mediated model access.
 
 ## Project status
 
@@ -119,12 +111,7 @@ Early-stage proof of concept: one Orqlet container built from pinned upstream Da
 
 ### Run locally
 
-Optionally copy `.env.example` to `.env` and set `ORQLET_ADMIN_USERNAME` and
-`ORQLET_ADMIN_PASSWORD` (generate a unique password with `openssl rand -hex 32`)
-before first startup. Both values must be set to provision the initial
-administrator. Initialization only occurs when the persistent user store is
-empty; later changes to `.env` do not modify existing accounts. Keep `.env`
-private and do not commit it. Without credentials, use the native UI setup page.
+Optionally copy `.env.example` to `.env` and set both `ORQLET_ADMIN_USERNAME` and `ORQLET_ADMIN_PASSWORD` (generate with `openssl rand -hex 32`). These provision an administrator only when the persistent user store is empty; later changes do not update accounts. Keep `.env` private and uncommitted. Otherwise, use the native UI setup page.
 
 ```sh
 docker compose up --build -d
@@ -139,11 +126,11 @@ All native interfaces share the Orqlet HTTP listener:
 | Agent Card | `http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json` |
 | MCP (Streamable HTTP) | `http://127.0.0.1:8080/mcp` |
 
-Open the UI to sign in (or create the administrator if not provisioned) and create scoped service-account API keys: A2A-only with the operator role, MCP-only with the viewer role for read-only access. Use native credentials, metadata and tool names unchanged. The native MCP server supports its full tool catalog subject to credential permissions.
+Sign in and create scoped service-account keys: A2A-only/operator and MCP-only/viewer. Use native credentials, metadata and tool names unchanged; MCP exposes its native catalog subject to permissions.
 
-The listener binds to localhost by default. To expose it on another network, set `ORQLET_BIND` and `ORQLET_URL` (the reachable origin used in the Agent Card), terminate HTTPS at the deployment boundary, and restrict UI and REST access there if required. The single listener does not isolate the UI from protocol clients at the network level. Do not send bearer credentials over untrusted cleartext connections.
+The listener defaults to localhost. For remote access, set `ORQLET_BIND` and `ORQLET_URL` (the Agent Card origin), terminate HTTPS at the deployment boundary and restrict UI/REST access there as needed; the shared listener does not isolate interfaces. Never send bearer credentials over untrusted cleartext.
 
-CI builds the pinned upstream image, starts the Compose deployment with fresh state, provisions temporary scoped credentials, and uses the official [A2A Go SDK](https://github.com/a2aproject/a2a-go) and [MCP Go SDK](https://github.com/modelcontextprotocol/go-sdk) to test agent discovery, message submission, task completion, workflow listing and credential scope isolation. To run the same tests locally:
+CI tests the pinned upstream image with fresh state and scoped credentials using the official [A2A](https://github.com/a2aproject/a2a-go) and [MCP](https://github.com/modelcontextprotocol/go-sdk) Go SDKs: discovery, tasks, workflow listing and credential scope isolation. Run locally:
 
 ```sh
 ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
@@ -161,11 +148,11 @@ task
 
 Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects the Compose files; the default uses the pinned development build and localhost only. Use a local Docker context. To use a released image instead, remove `compose.override.yaml` from the configuration list and set `ORQLET_VERSION` to an available release tag.
 
-Use arrow keys to select a running instance, `n` to spawn a new instance (enter a name and unused port, e.g. `builder 8081`), `r` to refresh, `i` to send an A2A message, `k` to enter an existing instance’s scoped A2A key for this session, and `q` to quit. Page Up/Down scrolls the latest response. Each send is a new A2A request; no conversation history is persisted. Quitting does not stop containers or cancel remote tasks.
+Use arrow keys to select an instance, `n` to spawn (name and unused port, e.g. `builder 8081`), `r` to refresh, `i` to send an A2A message, `k` to enter a scoped A2A key for the session, and `q` to quit. Page Up/Down scrolls the response. Messages are independent; quitting does not stop containers or cancel tasks.
 
-Spawn creates a separate Compose project and volume, with the shared read-only DAG definitions. It provisions the initial administrator and an A2A-only operator key through Dagu’s native management API. Recovery credentials and the key are stored in the ignored `.orqlet-tui/` directory (private files); keep it private. If provisioning fails, the project and recovery credentials are retained for manual recovery through the UI. Use `k` for a replacement scoped key if needed. No automatic deletion or credential rotation is performed.
+Spawn creates a separate Compose project and volume, shares read-only DAGs and provisions an administrator and A2A-only operator key via Dagu's native API. Keep the ignored `.orqlet-tui/` credential files private. Failed provisioning retains the project and recovery credentials for manual recovery; use `k` to replace a scoped key. Deletion and rotation are manual.
 
-The TUI lists running Compose `orqlet` services with a local IPv4 published port. To stop a spawned project, use Docker Compose directly, e.g. `docker compose -p orqlet-builder down` (retains data). Choose a different name for a new instance rather than bootstrapping over existing data. The TUI is not included in the container or release bundle.
+The TUI discovers running local IPv4-published Compose `orqlet` services. Stop an instance with `docker compose -p orqlet-builder down` (retains data). Use a new name rather than bootstrap over existing data. The TUI is not bundled in the container or release.
 
 ## Versioning and releases
 
@@ -178,18 +165,16 @@ git tag -a v0.1.0 -m "Orqlet v0.1.0"
 git push origin v0.1.0
 ```
 
-Stable SemVer tags trigger the same end-to-end verification as CI. Only if it passes, the workflow publishes the exact tested Linux/amd64 image to GHCR: `ghcr.io/tbrandenburg/orqlet:v0.1.0`.
-
-It then creates a GitHub Release with generated notes, upstream source and an `orqlet-v0.1.0.tar.gz` deployment bundle (Compose, example workflows, `.env.example` and a non-secret version setting). Extract the bundle, optionally add the initial administrator credentials to the included `.env` without replacing its version setting, and run:
+Stable SemVer tags publish only after CI-equivalent verification: the exact tested Linux/amd64 image (`ghcr.io/tbrandenburg/orqlet:v0.1.0`), a GitHub Release with generated notes and upstream source, and a deployment bundle (`orqlet-v0.1.0.tar.gz`) containing Compose, example workflows, `.env.example` and the non-secret version setting. Extract the bundle and optionally add administrator credentials to its `.env`, preserving the version setting:
 
 ```sh
 docker compose pull
 docker compose up -d
 ```
 
-No local builds are required for released images. The GHCR package must be public for anonymous pulls, or users must authenticate to GHCR. Source checkouts include `compose.override.yaml` for local builds; release bundles omit it. Orqlet's release version is the image tag; upstream protocol metadata remains unchanged. No mutable latest alias or release framework.
+Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Only source checkouts include `compose.override.yaml` for builds. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
 
-The image redistributes unmodified upstream Dagu under GPL-3.0-or-later; its source archive and exact revision accompany the release. Orqlet's MIT license does not replace upstream licenses. Review corresponding-source and third-party notice obligations before distribution.
+The image redistributes unmodified Dagu under GPL-3.0-or-later with its exact revision and source archive. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
 
 ## License
 
