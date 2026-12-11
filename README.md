@@ -146,6 +146,8 @@ Sign in and create scoped service-account keys: A2A-only/operator and MCP-only/v
 
 The listener defaults to localhost. For remote access, set `ORQLET_BIND` and `ORQLET_URL` (the Agent Card origin), terminate HTTPS at the deployment boundary and restrict UI/REST access there as needed; the shared listener does not isolate interfaces. Never send bearer credentials over untrusted cleartext.
 
+Browser-based A2A or MCP clients (for example [agentilogue](https://github.com/tbrandenburg/agentilogue)) send an `Origin` header, and cross-origin requests are denied by default. Set `ORQLET_CORS_ORIGINS` to a comma-separated list of exact client origins (for example `http://127.0.0.1:3100`) to allow them; avoid `*`. Non-browser clients are unaffected.
+
 CI tests the image with a deterministic test-only DAG, fresh state and scoped credentials using the official [A2A](https://github.com/a2aproject/a2a-go) and [MCP](https://github.com/modelcontextprotocol/go-sdk) Go SDKs: discovery, tasks, workflow listing and credential scope isolation. CI also invokes the real OpenCode DAG twice over A2A and checks background service reuse; this live smoke is reported separately and is non-blocking because free inference may be unavailable. Test the real workflow locally:
 
 ```sh

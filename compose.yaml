@@ -14,6 +14,7 @@ services:
       DAGU_AUTH_BUILTIN_INITIAL_ADMIN_PASSWORD: "${ORQLET_ADMIN_PASSWORD:-}"
       DAGU_A2A_ENABLED: "true"
       DAGU_PUBLIC_URL: "${ORQLET_URL:-http://127.0.0.1:8080}"
+      DAGU_CORS_ALLOWED_ORIGINS: "${ORQLET_CORS_ORIGINS:-}"
       DAGU_DAGS_DIR: /var/lib/dagu/dags
       DAGU_WIKI_DIR: /var/lib/dagu/wiki
       XDG_DATA_HOME: /var/lib/dagu/.local/share
