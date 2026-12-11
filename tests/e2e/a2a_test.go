@@ -3,6 +3,7 @@ package e2e
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,11 +13,20 @@ import (
 )
 
 func TestOrqlet(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	live := os.Getenv("ORQLET_LIVE_INFERENCE") == "1"
+	timeout := 90 * time.Second
+	if live {
+		timeout = 4 * time.Minute
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
 	const endpoint = "http://127.0.0.1:8080/a2a/agents/orqlet"
-	const prompt = "Hello from CI"
+	prompt := "Hello from CI"
+	const marker = "ORQLET_INFERENCE_OK"
+	if live {
+		prompt = "Reply with exactly this text and nothing else: " + marker
+	}
 	key := os.Getenv("ORQLET_API_KEY")
 	if key == "" {
 		t.Fatal("ORQLET_API_KEY is required")
@@ -85,7 +95,18 @@ func TestOrqlet(t *testing.T) {
 	}
 	part := task.Artifacts[0].Parts[0]
 	data, ok := part.Data().(map[string]any)
-	if !ok || data["answer"] != "Orqlet received: "+prompt {
-		t.Fatalf("unexpected output: %v", part.Data())
+	if !ok {
+		t.Fatal("expected an output object")
+	}
+	answer, ok := data["answer"].(string)
+	if !ok {
+		t.Fatal("expected a text answer")
+	}
+	if live {
+		if !strings.Contains(answer, marker) {
+			t.Fatalf("live inference did not return the expected marker: %q", answer)
+		}
+	} else if answer != "Orqlet received: "+prompt {
+		t.Fatalf("unexpected output: %q", answer)
 	}
 }

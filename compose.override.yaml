@@ -1,10 +1,17 @@
-# Build unmodified upstream main for development and CI.
+# Compose builds the pinned upstream Dagu image as a build-only service.
 services:
-  orqlet:
+  dagu-base:
+    image: orqlet-dagu-base:d05c221d
+    scale: 0
     build:
       context: https://github.com/dagucloud/dagu.git#d05c221d143f5a0e4846598532d35e8ef1ea5cff
+  orqlet:
+    build:
+      context: ./container
+      additional_contexts:
+        dagu-base: service:dagu-base
       labels:
         org.opencontainers.image.source: https://github.com/tbrandenburg/orqlet
         org.opencontainers.image.version: "${ORQLET_VERSION:-dev}"
         org.opencontainers.image.revision: d05c221d143f5a0e4846598532d35e8ef1ea5cff
-        org.opencontainers.image.licenses: GPL-3.0-or-later
+        org.opencontainers.image.licenses: GPL-3.0-or-later AND MIT

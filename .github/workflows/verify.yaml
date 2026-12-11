@@ -43,7 +43,20 @@ jobs:
         run: go build -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
 
       - name: Build Orqlet image
-        run: docker compose build
+        run: docker compose build orqlet
+
+      - name: Verify installed OpenCode
+        run: |
+          set -euo pipefail
+          version=$(docker run --rm --entrypoint /usr/local/bin/opencode "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" --version 2>&1)
+          printf '%s\n' "$version"
+          grep -Fx 'opencode v2.5.1' <<< "$version"
+
+      - name: Validate native harness workflow
+        run: |
+          docker run --rm --entrypoint /usr/local/bin/dagu \
+            -v "$PWD/dags:/var/lib/dagu/dags:ro" \
+            "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" validate /var/lib/dagu/dags/orqlet.yaml
 
       - name: Start Orqlet using deployment manifest
         run: |
@@ -52,7 +65,7 @@ jobs:
           echo "::add-mask::$password"
           umask 077
           printf 'ORQLET_ADMIN_USERNAME=orqlet-admin\nORQLET_ADMIN_PASSWORD=%s\n' "$password" > .env
-          docker compose -f compose.yaml up --no-build --pull never -d
+          docker compose -f compose.yaml -f tests/compose.ci.yaml up --no-build --pull never -d
 
       - name: Bootstrap temporary protocol credentials
         run: |
@@ -129,6 +142,38 @@ jobs:
               os.close(master)
           PY
 
+      - name: Smoke test live OpenCode inference through A2A
+        id: live_inference
+        # The public free inference service has no availability guarantee.
+        # Run on every CI invocation; keep external outages out of the release gate.
+        continue-on-error: true
+        env:
+          ORQLET_LIVE_INFERENCE: "1"
+        run: |
+          set -euo pipefail
+          docker compose -f compose.yaml up --no-build --pull never --force-recreate -d
+          curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL http://127.0.0.1:8080/ >/dev/null
+          go test -v -count=1 -timeout=5m -run '^TestOrqlet$' ./tests/e2e
+          # Dagu owns a private OpenCode serve process, not the CLI's registered service.
+          container=$(docker compose -f compose.yaml ps -q orqlet)
+          server_pid() {
+            docker top "$container" -eo pid,args | awk '$2 ~ /(^|\/)opencode$/ && $3 == "serve" {print $1}'
+          }
+          first=$(server_pid)
+          [[ "$first" =~ ^[0-9]+$ ]]
+          go test -v -count=1 -timeout=5m -run '^TestOrqlet$' ./tests/e2e
+          second=$(server_pid)
+          [[ "$first" == "$second" ]]
+
+      - name: Report live inference smoke result
+        if: always() && steps.live_inference.outcome != 'skipped'
+        run: |
+          echo "OpenCode live A2A smoke: ${{ steps.live_inference.outcome }}" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${{ steps.live_inference.outcome }}" != success ]]; then
+            echo "::warning::Live OpenCode smoke did not pass; inspect the inference step and container logs."
+            docker compose -f compose.yaml logs --no-color
+          fi
+
       - name: Publish tested Orqlet image
         if: inputs.publish
         env:
@@ -152,7 +197,7 @@ jobs:
           curl -fsSL "https://github.com/dagucloud/dagu/archive/$revision.tar.gz" -o upstream-source.tar.gz
           gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" upstream-source.tar.gz \
             --verify-tag --generate-notes --title "Orqlet $ORQLET_VERSION" \
-            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Built from unmodified upstream source at https://github.com/dagucloud/dagu/tree/$revision (GPL-3.0-or-later); source archive attached."
+            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Built from unmodified upstream Dagu at https://github.com/dagucloud/dagu/tree/$revision (GPL-3.0-or-later) with OpenCode v2.5.1 (MIT) from https://github.com/anomalyco/opencode/tree/v2.5.1; Dagu source archive attached."
 
       - name: Container logs
         if: failure()

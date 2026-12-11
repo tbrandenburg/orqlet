@@ -123,7 +123,7 @@ Independent A2A responsiveness during backend failure requires a separate failur
 
 ## Project status
 
-Early-stage proof of concept: one Orqlet container built from pinned upstream Dagu main, a dummy echo workflow and native A2A 1.0, MCP and UI. No custom gateway, proxy, LLM or application server.
+Early-stage proof of concept: one Linux/amd64 Orqlet container combines unmodified pinned Dagu with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with managed OpenCode and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
 
 ### Run locally
 
@@ -146,13 +146,13 @@ Sign in and create scoped service-account keys: A2A-only/operator and MCP-only/v
 
 The listener defaults to localhost. For remote access, set `ORQLET_BIND` and `ORQLET_URL` (the Agent Card origin), terminate HTTPS at the deployment boundary and restrict UI/REST access there as needed; the shared listener does not isolate interfaces. Never send bearer credentials over untrusted cleartext.
 
-CI tests the pinned upstream image with fresh state and scoped credentials using the official [A2A](https://github.com/a2aproject/a2a-go) and [MCP](https://github.com/modelcontextprotocol/go-sdk) Go SDKs: discovery, tasks, workflow listing and credential scope isolation. Run locally:
+CI tests the image with a deterministic test-only DAG, fresh state and scoped credentials using the official [A2A](https://github.com/a2aproject/a2a-go) and [MCP](https://github.com/modelcontextprotocol/go-sdk) Go SDKs: discovery, tasks, workflow listing and credential scope isolation. CI also invokes the real OpenCode DAG twice over A2A and checks background service reuse; this live smoke is reported separately and is non-blocking because free inference may be unavailable. Test the real workflow locally:
 
 ```sh
-ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
+ORQLET_LIVE_INFERENCE=1 ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
 ```
 
-The Orqlet container runtime comes entirely from upstream. Go is used for tests and the optional host-side TUI.
+OpenCode chooses its own default model, with no configured model or provider API key. A fresh unauthenticated deployment depends on upstream free inference availability. Dagu starts and reuses a private managed OpenCode server on demand, with native agent timelines and session handling. Session data persists in each instance's volume via `XDG_DATA_HOME`; prompts start independent sessions. OpenCode runs as Dagu's runtime user; no custom tool permissions or agent isolation are configured. Use only trusted prompts in local development. Go is used for tests and the optional host-side TUI.
 
 ### Local TUI
 
@@ -188,9 +188,9 @@ docker compose pull
 docker compose up -d
 ```
 
-Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Only source checkouts include `compose.override.yaml` for builds. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
+Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Source builds require Docker Compose with BuildKit service build contexts (Compose 2.17+); the build-only base service has zero replicas. Only source checkouts include `compose.override.yaml` for builds. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
 
-The image redistributes unmodified Dagu under GPL-3.0-or-later with its exact revision and source archive. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
+The image redistributes unmodified Dagu under GPL-3.0-or-later with its exact revision and source archive, and OpenCode v2.5.1 under MIT with its license included. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
 
 ## License
 

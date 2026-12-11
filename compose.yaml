@@ -16,6 +16,7 @@ services:
       DAGU_PUBLIC_URL: "${ORQLET_URL:-http://127.0.0.1:8080}"
       DAGU_DAGS_DIR: /var/lib/dagu/dags
       DAGU_WIKI_DIR: /var/lib/dagu/wiki
+      XDG_DATA_HOME: /var/lib/dagu/.local/share
     volumes:
       - orqlet-data:/var/lib/dagu
       - ./dags:/var/lib/dagu/dags:ro

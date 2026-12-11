@@ -1,5 +1,6 @@
-name: orqlet
-description: Dummy Orqlet main workflow
+description: OpenCode-powered Orqlet main workflow
+
+working_dir: /home/dagu
 
 params:
   - name: PROMPT
@@ -10,7 +11,10 @@ outputs:
 
 steps:
   - id: reply
-    run: |
-      printf 'answer=Orqlet received: %s\n' "$PROMPT" >> "$DAGU_OUTPUT_FILE"
-    outputs:
-      - name: answer
+    action: harness.run
+    with:
+      provider: opencode
+      managed: true
+      prompt: "${params.PROMPT}"
+    stdout:
+      outputs: answer

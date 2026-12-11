@@ -1,0 +1,14 @@
+# syntax=docker/dockerfile:1.4
+FROM dagu-base
+
+# Verified upstream Linux/amd64 release archive, without a package manager.
+RUN set -eux; \
+    curl -fsSL --retry 3 https://github.com/anomalyco/opencode/releases/download/v2.5.1/opencode-linux-x64.tar.gz -o /tmp/opencode.tar.gz; \
+    echo '44fb9fb3de611c98ea42a1f5b5fc016952044f69afafd392b86f867b64291def  /tmp/opencode.tar.gz' | sha256sum -c -; \
+    tar -xzf /tmp/opencode.tar.gz -C /usr/local/bin; \
+    rm /tmp/opencode.tar.gz; \
+    opencode --version
+
+COPY --chmod=0644 opencode.LICENSE /usr/share/doc/opencode/LICENSE
+
+# Preserve Dagu's upstream entrypoint and command.
