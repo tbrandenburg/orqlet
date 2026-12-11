@@ -219,6 +219,48 @@ func waitReady(ctx context.Context, base string) error {
 	}
 }
 
+// Resolve the effective service environment using Compose itself, so .env,
+// interpolation and shell-environment precedence match a normal deployment.
+func resolveSpawnCredentials(ctx context.Context, args, env []string) (credentials, error) {
+	out, err := docker(ctx, env, append(append([]string(nil), args...), "config", "--format", "json")...)
+	if err != nil {
+		// Compose diagnostics may contain interpolated secret values.
+		return credentials{}, errors.New("cannot resolve Compose configuration for administrator credentials; check Compose files and environment")
+	}
+	var resolved struct {
+		Services map[string]struct {
+			Environment map[string]string `json:"environment"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(out, &resolved); err != nil {
+		return credentials{}, errors.New("cannot decode resolved Compose configuration")
+	}
+	service, ok := resolved.Services["orqlet"]
+	if !ok {
+		return credentials{}, errors.New("Compose configuration has no orqlet service")
+	}
+	// Compose config escapes literal dollars in rendered JSON so the output
+	// can be reused as a Compose file. Undo exactly that serialization layer.
+	return initialCredentials(
+		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_USERNAME"], "\x24\x24", "\x24"),
+		strings.ReplaceAll(service.Environment["DAGU_AUTH_BUILTIN_INITIAL_ADMIN_PASSWORD"], "\x24\x24", "\x24"),
+	)
+}
+
+func initialCredentials(username, password string) (credentials, error) {
+	if (username == "") != (password == "") {
+		return credentials{}, errors.New("set both ORQLET_ADMIN_USERNAME and ORQLET_ADMIN_PASSWORD or leave both empty")
+	}
+	if username != "" {
+		return credentials{Username: username, Password: password}, nil
+	}
+	var secret [32]byte
+	if _, err := rand.Read(secret[:]); err != nil {
+		return credentials{}, err
+	}
+	return credentials{Username: "orqlet-admin", Password: hex.EncodeToString(secret[:])}, nil
+}
+
 func spawn(ctx context.Context, cfg config, i instance) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
@@ -239,11 +281,20 @@ func spawn(ctx context.Context, cfg config, i instance) error {
 			return errors.New("Compose project already exists; choose a different name")
 		}
 	}
-	var secret [32]byte
-	if _, err := rand.Read(secret[:]); err != nil {
+	args := []string{"compose"}
+	for _, file := range cfg.Compose {
+		args = append(args, "-f", file)
+	}
+	args = append(args, "-p", i.Name)
+	env := []string{
+		"ORQLET_BIND=" + cfg.Bind,
+		"ORQLET_PORT=" + strconv.Itoa(i.Port),
+		"ORQLET_URL=" + i.url(),
+	}
+	c, err := resolveSpawnCredentials(ctx, args, env)
+	if err != nil {
 		return err
 	}
-	c := credentials{Username: "orqlet-admin", Password: hex.EncodeToString(secret[:])}
 	if err := os.MkdirAll(stateDir, 0700); err != nil {
 		return err
 	}
@@ -265,18 +316,11 @@ func spawn(ctx context.Context, cfg config, i instance) error {
 		return closeErr
 	}
 
-	args := []string{"compose"}
-	for _, file := range cfg.Compose {
-		args = append(args, "-f", file)
-	}
-	args = append(args, "-p", i.Name, "up", "--build", "-d")
-	env := []string{
-		"ORQLET_BIND=" + cfg.Bind,
-		"ORQLET_PORT=" + strconv.Itoa(i.Port),
-		"ORQLET_URL=" + i.url(),
-		"ORQLET_ADMIN_USERNAME=" + c.Username,
-		"ORQLET_ADMIN_PASSWORD=" + c.Password,
-	}
+	args = append(args, "up", "--build", "-d")
+	env = append(env,
+		"ORQLET_ADMIN_USERNAME="+c.Username,
+		"ORQLET_ADMIN_PASSWORD="+c.Password,
+	)
 	if _, err := docker(ctx, env, args...); err != nil {
 		return err
 	}

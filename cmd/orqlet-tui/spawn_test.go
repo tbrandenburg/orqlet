@@ -1,13 +1,124 @@
 package main
 
 import (
+	"context"
+	"encoding/hex"
 	"errors"
 	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
+
+func TestInitialCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name, username, password string
+		wantError                bool
+	}{
+		{name: "configured", username: "admin", password: "literal $password # value"},
+		{name: "username only", username: "admin", wantError: true},
+		{name: "password only", password: "test-password", wantError: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := initialCredentials(tc.username, tc.password)
+			if tc.wantError {
+				if err == nil || got != (credentials{}) {
+					t.Fatal("partial credentials accepted")
+				}
+				if tc.password != "" && strings.Contains(err.Error(), tc.password) {
+					t.Fatal("configuration error leaks password")
+				}
+				return
+			}
+			if err != nil || got.Username != tc.username || got.Password != tc.password || got.APIKey != "" {
+				t.Fatal("configured credentials were not preserved")
+			}
+		})
+	}
+	first, err := initialCredentials("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := initialCredentials("", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []credentials{first, second} {
+		b, err := hex.DecodeString(c.Password)
+		if err != nil || len(b) != 32 || c.Username != "orqlet-admin" || c.APIKey != "" {
+			t.Fatal("invalid generated administrator credentials")
+		}
+	}
+	if first.Password == second.Password {
+		t.Fatal("generated passwords must be independent")
+	}
+}
+
+// Compose config is local and does not require starting a container or contacting the daemon.
+func TestResolveSpawnCredentialsCompose(t *testing.T) {
+	if err := exec.Command("docker", "compose", "version").Run(); err != nil {
+		t.Skip("Docker Compose unavailable")
+	}
+	dir := t.TempDir()
+	compose, err := os.ReadFile(filepath.Join("..", "..", "compose.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compose.yaml"), compose, 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	for _, name := range []string{"ORQLET_ADMIN_USERNAME", "ORQLET_ADMIN_PASSWORD", "COMPOSE_ENV_FILES", "COMPOSE_DISABLE_ENV_FILE"} {
+		t.Setenv(name, "")
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeEnv := func(value string) {
+		t.Helper()
+		if err := os.WriteFile(".env", []byte(value), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	args := []string{"compose", "-f", "compose.yaml", "-p", "orqlet-credential-test"}
+	env := []string{"ORQLET_BIND=127.0.0.1", "ORQLET_PORT=8081", "ORQLET_URL=http://127.0.0.1:8081"}
+	resolve := func() (credentials, error) {
+		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		defer cancel()
+		return resolveSpawnCredentials(ctx, args, env)
+	}
+	writeEnv("ORQLET_ADMIN_USERNAME=local-admin\nORQLET_ADMIN_PASSWORD='literal $value # test'\n")
+	got, err := resolve()
+	if err != nil || got.Username != "local-admin" || got.Password != "literal $value # test" {
+		t.Fatalf("Compose .env credentials were not preserved: error=%v, username matches=%t, password length=%d (want %d)", err, got.Username == "local-admin", len(got.Password), len("literal $value # test"))
+	}
+	t.Setenv("ORQLET_ADMIN_USERNAME", "shell-admin")
+	t.Setenv("ORQLET_ADMIN_PASSWORD", "shell\x24\x24password\x24literal=with spaces")
+	got, err = resolve()
+	if err != nil || got.Username != "shell-admin" || got.Password != "shell\x24\x24password\x24literal=with spaces" {
+		t.Fatalf("shell environment did not override .env: error=%v, username matches=%t, password length=%d (want %d)", err, got.Username == "shell-admin", len(got.Password), len("shell\x24\x24password\x24literal=with spaces"))
+	}
+	for _, name := range []string{"ORQLET_ADMIN_USERNAME", "ORQLET_ADMIN_PASSWORD"} {
+		if err := os.Unsetenv(name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeEnv("ORQLET_ADMIN_USERNAME=local-admin\n")
+	if got, err := resolve(); err == nil || got != (credentials{}) {
+		t.Fatal("partial Compose credentials accepted")
+	}
+	writeEnv("ORQLET_ADMIN_USERNAME=\nORQLET_ADMIN_PASSWORD=\n")
+	got, err = resolve()
+	if err != nil || got.Username != "orqlet-admin" || len(got.Password) != 64 {
+		t.Fatal("empty Compose credentials did not generate a password")
+	}
+}
 
 func TestCheckPort(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
