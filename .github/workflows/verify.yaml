@@ -45,6 +45,13 @@ jobs:
       - name: Build Orqlet image
         run: docker compose build orqlet
 
+      - name: Verify installed Dagu
+        run: |
+          set -euo pipefail
+          version=$(docker run --rm --entrypoint /usr/local/bin/dagu "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" version)
+          printf '%s\\n' "$version"
+          [[ "$version" == "2.29.1" ]]
+
       - name: Verify installed OpenCode
         run: |
           set -euo pipefail
@@ -193,11 +200,11 @@ jobs:
           cp -r compose.yaml .env.example dags LICENSE "$bundle/"
           printf 'ORQLET_VERSION=%s\n' "$ORQLET_VERSION" > "$bundle/.env"
           tar -czf "orqlet-$ORQLET_VERSION.tar.gz" -C "$bundle" .
-          revision=d05c221d143f5a0e4846598532d35e8ef1ea5cff
+          revision=f5bccc9da6053b0b0f3faa9f277290b4b8ab9c48
           curl -fsSL "https://github.com/dagucloud/dagu/archive/$revision.tar.gz" -o upstream-source.tar.gz
           gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" upstream-source.tar.gz \
             --verify-tag --generate-notes --title "Orqlet $ORQLET_VERSION" \
-            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Built from unmodified upstream Dagu at https://github.com/dagucloud/dagu/tree/$revision (GPL-3.0-or-later) with OpenCode v2.5.1 (MIT) from https://github.com/anomalyco/opencode/tree/v2.5.1; Dagu source archive attached."
+            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Built on the official Dagu v2.29.1 image (GPL-3.0-or-later) at https://github.com/dagucloud/dagu/tree/$revision with OpenCode v2.5.1 (MIT) from https://github.com/anomalyco/opencode/tree/v2.5.1; Dagu source archive attached."
 
       - name: Container logs
         if: failure()
