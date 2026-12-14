@@ -1,17 +1,11 @@
-# Compose builds the pinned upstream Dagu image as a build-only service.
+# Source builds extend the official Dagu release with pinned OpenCode.
 services:
-  dagu-base:
-    image: orqlet-dagu-base:d05c221d
-    scale: 0
-    build:
-      context: https://github.com/dagucloud/dagu.git#d05c221d143f5a0e4846598532d35e8ef1ea5cff
   orqlet:
     build:
       context: ./container
-      additional_contexts:
-        dagu-base: service:dagu-base
       labels:
         org.opencontainers.image.source: https://github.com/tbrandenburg/orqlet
         org.opencontainers.image.version: "${ORQLET_VERSION:-dev}"
-        org.opencontainers.image.revision: d05c221d143f5a0e4846598532d35e8ef1ea5cff
+        org.opencontainers.image.base.name: ghcr.io/dagucloud/dagu:2.29.1
+        org.opencontainers.image.base.digest: sha256:fda6a2b87c570effb24e06ad94f50e8a2d6a36338e7fcc7f93a01519b81c9807
         org.opencontainers.image.licenses: GPL-3.0-or-later AND MIT

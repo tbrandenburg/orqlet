@@ -123,7 +123,7 @@ Independent A2A responsiveness during backend failure requires a separate failur
 
 ## Project status
 
-Early-stage proof of concept: one Linux/amd64 Orqlet container combines unmodified pinned Dagu with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with managed OpenCode and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
+Early-stage proof of concept: one Linux/amd64 Orqlet container extends the official [Dagu v2.29.1](https://github.com/dagucloud/dagu/releases/tag/v2.29.1) container image with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with managed OpenCode and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
 
 ### Run locally
 
@@ -190,9 +190,9 @@ docker compose pull
 docker compose up -d
 ```
 
-Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Source builds require Docker Compose with BuildKit service build contexts (Compose 2.17+); the build-only base service has zero replicas. Only source checkouts include `compose.override.yaml` for builds. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
+Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Source builds require Docker Compose and pull the official Dagu 2.29.1 image by its immutable manifest digest; no upstream source build or build-only Compose service is needed. Only source checkouts include `compose.override.yaml` for builds. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
 
-The image redistributes unmodified Dagu under GPL-3.0-or-later with its exact revision and source archive, and OpenCode v2.5.1 under MIT with its license included. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
+The image redistributes the official unmodified Dagu v2.29.1 image under GPL-3.0-or-later, pinned by digest, with the corresponding exact source revision and archive, and OpenCode v2.5.1 under MIT with its license included. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
 
 ## License
 
