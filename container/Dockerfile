@@ -12,4 +12,7 @@ RUN set -eux; \
 
 COPY --chmod=0644 opencode.LICENSE /usr/share/doc/opencode/LICENSE
 
+# Resolve A2A conversations using the existing Dagu run history and jq.
+COPY --chmod=0755 resolve-session.sh /usr/local/bin/orqlet-resolve-session
+
 # Preserve Dagu's upstream entrypoint and command.
