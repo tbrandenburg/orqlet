@@ -1,6 +1,7 @@
 description: OpenCode-powered Orqlet main workflow
 
 working_dir: /home/dagu
+max_active_runs: 1
 
 params:
   - name: PROMPT
@@ -10,11 +11,45 @@ outputs:
   answer: ${reply.outputs.answer}
 
 steps:
+  - id: prepare_session
+    run: |
+      #!/bin/bash
+      set -euo pipefail
+      if [[ -z "${DAGU_A2A_CONTEXT_ID:-}" ]]; then
+        printf 'session_id=\n' >> "$DAGU_OUTPUT_FILE"
+        exit 0
+      fi
+      # Read only this run's initial full record for the authenticated subject.
+      # Dagu v2.30.1 does not expose the subject ID in the runtime context.
+      shopt -s nullglob
+      root=${DAGU_DAG_RUNS_DIR:-${DAGU_HOME:-/var/lib/dagu}/data/dag-runs}/orqlet/dag-runs
+      : "${DAG_RUN_ID:?}"
+      records=("$root"/*/*/*/dag-run_*_"$DAG_RUN_ID"/attempt_*/status.jsonl "$root"/*/*/*/dag-run_*_"$DAG_RUN_ID"/a_*/status.jsonl)
+      ((${#records[@]} > 0))
+      IFS= read -r record < "${records[0]}"
+      identity=$(jq -ce --arg run "$DAG_RUN_ID" --arg context "$DAGU_A2A_CONTEXT_ID" '
+        select(.dagRunId == $run and .name == "orqlet" and .a2aContextId == $context) |
+        .triggerSubject as $s |
+        select(($s.type | type) == "string" and ($s.type | length) > 0 and
+               ($s.id | type) == "string" and ($s.id | length) > 0) |
+        [$s.type, $s.id, $context]' <<< "$record")
+      digest=$(printf '%s' "$identity" | sha256sum | cut -d ' ' -f 1)
+      id="ses_$digest"
+      body=$(jq -nc --arg id "$id" '{id:$id,location:{directory:"/home/dagu"}}')
+      opencode api --standalone post /api/session --data "$body" |
+        jq -e --arg id "$id" '.data.id == $id' >/dev/null
+      printf 'session_id=%s\n' "$id" >> "$DAGU_OUTPUT_FILE"
+    outputs:
+      - name: session_id
+
   - id: reply
+    depends: [prepare_session]
     action: harness.run
     with:
       provider: opencode
       managed: true
+      session: "${prepare_session.outputs.session_id}"
+      fork: false
       prompt: "${params.PROMPT}"
     stdout:
       outputs: answer
