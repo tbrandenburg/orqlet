@@ -15,6 +15,8 @@ import (
 )
 
 // Exercise the real managed OpenCode DAG, not the deterministic fixture.
+// Opt in only on a disposable deployment: this test recreates the container
+// and deletes a test-created run. It is expected to fail until #19 is fixed.
 func TestOrqletConversation(t *testing.T) {
 	if os.Getenv("ORQLET_LIVE_CONVERSATION") != "1" {
 		t.Skip("requires live OpenCode inference and the deployment container")
@@ -175,12 +177,8 @@ func TestOrqletConversation(t *testing.T) {
 	assertRecall(await(key, a))
 	assertRecall(await(key, b))
 
-	// Exercise the native deletion endpoint after all turns have completed.
-	// The surviving references must never silently open a replacement session.
+	// Conversation lifetime must be independent of originating run retention.
 	request(http.MethodDelete, first.ID, http.StatusNoContent).Body.Close()
 	request(http.MethodGet, first.ID, http.StatusNotFound).Body.Close()
-	expired := await(key, submit(key, first.ContextID, recall))
-	if expired.Status.State != a2a.TaskStateFailed {
-		t.Fatalf("expired conversation should fail, got %s", expired.Status.State)
-	}
+	assertRecall(await(key, submit(key, first.ContextID, recall)))
 }

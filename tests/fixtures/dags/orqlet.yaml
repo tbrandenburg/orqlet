@@ -8,16 +8,9 @@ outputs:
   answer: ${reply.outputs.answer}
   context_env: ${reply.outputs.context_env}
   context_ref: ${reply.outputs.context_ref}
-  resolved_session: ${resolve_session.outputs.session_id}
 
 steps:
-  - id: resolve_session
-    run: /usr/local/bin/orqlet-resolve-session
-    outputs:
-      - name: session_id
-
   - id: reply
-    depends: [resolve_session]
     env:
       - CONTEXT_REF=${context.a2a.context_id}
     run: |

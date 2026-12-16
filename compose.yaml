@@ -16,7 +16,6 @@ services:
       DAGU_PUBLIC_URL: "${ORQLET_URL:-http://127.0.0.1:8080}"
       DAGU_CORS_ALLOWED_ORIGINS: "${ORQLET_CORS_ORIGINS:-}"
       DAGU_DAGS_DIR: /var/lib/dagu/dags
-      DAGU_DAG_RUNS_DIR: /var/lib/dagu/data/dag-runs
       DAGU_WIKI_DIR: /var/lib/dagu/wiki
       XDG_DATA_HOME: /var/lib/dagu/.local/share
     volumes:

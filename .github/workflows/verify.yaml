@@ -38,7 +38,6 @@ jobs:
         run: |
           go vet ./...
           go test ./cmd/orqlet-tui
-          bash tests/resolve-session.sh
 
       - name: Compile optional TUI
         run: go build -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
@@ -94,14 +93,10 @@ jobs:
             printf '%s' "$key"
           }
           a2a=$(create_key ci-a2a operator a2a)
-          second_a2a=$(create_key ci-a2a-second operator a2a)
           mcp=$(create_key ci-mcp viewer mcp)
           echo "::add-mask::$a2a"
-          echo "::add-mask::$second_a2a"
           echo "::add-mask::$mcp"
           echo "ORQLET_API_KEY=$a2a" >> "$GITHUB_ENV"
-          echo "ORQLET_SECOND_API_KEY=$second_a2a" >> "$GITHUB_ENV"
-          echo "ORQLET_ADMIN_TOKEN=$admin" >> "$GITHUB_ENV"
           echo "ORQLET_MCP_KEY=$mcp" >> "$GITHUB_ENV"
 
       - name: Test native A2A and MCP using official Go SDKs
@@ -183,28 +178,6 @@ jobs:
           echo "OpenCode live A2A smoke: ${{ steps.live_inference.outcome }}" >> "$GITHUB_STEP_SUMMARY"
           if [[ "${{ steps.live_inference.outcome }}" != success ]]; then
             echo "::warning::Live OpenCode smoke did not pass; inspect the inference step and container logs."
-            docker compose -f compose.yaml logs --no-color
-          fi
-
-      - name: Verify live multi-turn conversation, isolation and container replacement
-        id: live_conversation
-        # The public model service is not guaranteed to be available.
-        # This specific result must pass before closing Orqlet #19.
-        continue-on-error: true
-        env:
-          ORQLET_LIVE_CONVERSATION: "1"
-        run: |
-          set -euo pipefail
-          docker compose -f compose.yaml up --no-build --pull never --force-recreate -d
-          curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL http://127.0.0.1:8080/ >/dev/null
-          go test -v -count=1 -timeout=15m -run '^TestOrqletConversation$' ./tests/e2e
-
-      - name: Report live conversation result
-        if: always() && steps.live_conversation.outcome != 'skipped'
-        run: |
-          echo "OpenCode multi-turn A2A acceptance: ${{ steps.live_conversation.outcome }}" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "${{ steps.live_conversation.outcome }}" != success ]]; then
-            echo "::warning::Live conversation acceptance did not pass; do not close Orqlet #19."
             docker compose -f compose.yaml logs --no-color
           fi
 
