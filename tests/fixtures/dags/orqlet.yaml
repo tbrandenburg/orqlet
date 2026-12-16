@@ -6,10 +6,17 @@ params:
 
 outputs:
   answer: ${reply.outputs.answer}
+  context_env: ${reply.outputs.context_env}
+  context_ref: ${reply.outputs.context_ref}
 
 steps:
   - id: reply
+    env:
+      - CONTEXT_REF=${context.a2a.context_id}
     run: |
       printf 'answer=Orqlet received: %s\n' "$PROMPT" >> "$DAGU_OUTPUT_FILE"
+      printf 'context_env=%s\ncontext_ref=%s\n' "$DAGU_A2A_CONTEXT_ID" "$CONTEXT_REF" >> "$DAGU_OUTPUT_FILE"
     outputs:
       - name: answer
+      - name: context_env
+      - name: context_ref
