@@ -2,6 +2,12 @@ description: OpenCode-powered Orqlet main workflow
 
 working_dir: /home/dagu
 
+harnesses:
+  opencode-acp:
+    protocol: acp
+    binary: opencode
+    prefix_args: [acp]
+
 params:
   - name: PROMPT
     type: string
@@ -13,8 +19,7 @@ steps:
   - id: reply
     action: harness.run
     with:
-      provider: opencode
-      managed: true
+      provider: opencode-acp
       prompt: "${params.PROMPT}"
     stdout:
       outputs: answer
