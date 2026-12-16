@@ -131,6 +131,9 @@ func TestOrqlet(t *testing.T) {
 	// This verifies correlation only, not OpenCode conversation memory.
 	assertContext := func(task *a2a.Task, data map[string]any, want string) {
 		t.Helper()
+		if data["resolved_session"] != "" {
+			t.Fatalf("provider-free fixture unexpectedly resolved a session: %v", data["resolved_session"])
+		}
 		if task.ContextID != want || data["context_env"] != want || data["context_ref"] != want {
 			t.Fatalf("context propagation mismatch: task=%q env=%v ref=%v want=%q",
 				task.ContextID, data["context_env"], data["context_ref"], want)
