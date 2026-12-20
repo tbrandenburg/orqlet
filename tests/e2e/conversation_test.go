@@ -145,7 +145,7 @@ func TestOrqletConversation(t *testing.T) {
 		}
 	}
 	// Replace compute, not the named volume, then admit two turns before polling.
-	cmd := exec.CommandContext(ctx, "docker", "compose", "-f", "compose.yaml", "up", "--no-build", "--pull", "never", "--force-recreate", "-d")
+	cmd := exec.CommandContext(ctx, "docker", "compose", "up", "--no-build", "--pull", "never", "--force-recreate", "-d")
 	cmd.Dir = "../.."
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("recreate: %v: %s", err, out)

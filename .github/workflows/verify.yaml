@@ -81,39 +81,45 @@ jobs:
           echo "::add-mask::$password"
           umask 077
           printf 'ORQLET_ADMIN_USERNAME=orqlet-admin\nORQLET_ADMIN_PASSWORD=%s\n' "$password" > .env
-          docker compose -f compose.yaml -f tests/compose.ci.yaml up --no-build --pull never -d
-
-      - name: Bootstrap temporary protocol credentials
-        run: |
-          set -euo pipefail
-          base=http://127.0.0.1:8080
-          curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL "$base/" >/dev/null
-          source .env
-          admin=$(curl -fsS -H 'Content-Type: application/json' \
-            -d "$(jq -nc --arg username "$ORQLET_ADMIN_USERNAME" --arg password "$ORQLET_ADMIN_PASSWORD" '{username:$username,password:$password}')" \
-            "$base/api/v1/auth/login" | jq -er '.token')
-          echo "::add-mask::$admin"
-          create_key() {
-            local name=$1 role=$2 surface=$3 key
-            key=$(curl -fsS -H "Authorization: Bearer $admin" -H 'Content-Type: application/json' \
-              -d "$(jq -nc --arg name "$name" --arg role "$role" --arg surface "$surface" \
-                '{name:$name,role:$role,allowedSurfaces:[$surface],attributionClass:"service_account",serviceAccountName:$name}')" \
-              "$base/api/v1/api-keys" | jq -er '.key')
-            printf '%s' "$key"
-          }
-          a2a=$(create_key ci-a2a operator a2a)
-          second_a2a=$(create_key ci-a2a-second operator a2a)
-          mcp=$(create_key ci-mcp viewer mcp)
-          echo "::add-mask::$a2a"
-          echo "::add-mask::$second_a2a"
-          echo "::add-mask::$mcp"
-          echo "ORQLET_API_KEY=$a2a" >> "$GITHUB_ENV"
-          echo "ORQLET_SECOND_API_KEY=$second_a2a" >> "$GITHUB_ENV"
-          echo "ORQLET_ADMIN_TOKEN=$admin" >> "$GITHUB_ENV"
-          echo "ORQLET_MCP_KEY=$mcp" >> "$GITHUB_ENV"
+          source tests/accounts.sh
+          mkdir -m 700 .secrets
+          generate_key a2a_key ORQLET_API_KEY
+          generate_key second_a2a_key ORQLET_SECOND_API_KEY
+          generate_key mcp_key ORQLET_MCP_KEY
+          # Extend the production list, keeping all identities on every recreation.
+          cp config.yaml .secrets/config.yaml
+          cat >> .secrets/config.yaml <<'EOF'
+                - name: ci-a2a-second
+                  role: operator
+                  allowed_surfaces: [a2a]
+                  api_key_file: /run/secrets/second_a2a_key
+          EOF
+          chmod 0444 .secrets/config.yaml
+          export ORQLET_CONFIG=./.secrets/config.yaml
+          echo "ORQLET_CONFIG=$ORQLET_CONFIG" >> "$GITHUB_ENV"
+          echo "COMPOSE_FILE=compose.yaml:compose.accounts.yaml:tests/compose.accounts.yaml" >> "$GITHUB_ENV"
+          start_fixture
 
       - name: Test native A2A and MCP using official Go SDKs
+        env:
+          ORQLET_SAVE_CONTEXT: ${{ runner.temp }}/context
         run: go test -v -count=1 -timeout=3m ./tests/e2e
+
+      - name: Rotate the A2A key and recreate with the same volume
+        run: |
+          set -euo pipefail
+          source tests/accounts.sh
+          generate_key a2a_key ORQLET_API_KEY
+          start_fixture
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer $ORQLET_API_KEY" \
+            http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json)
+          [[ "$status" == 401 ]]
+
+      - name: Verify the rotated key resumes the original session
+        run: |
+          export ORQLET_RESUME_CONTEXT=$(cat "$RUNNER_TEMP/context")
+          test -n "$ORQLET_RESUME_CONTEXT"
+          go test -v -count=1 -timeout=3m -run '^TestOrqlet$' ./tests/e2e
 
       - name: Smoke test TUI in a pseudo-terminal
         run: |
@@ -171,7 +177,7 @@ jobs:
           ORQLET_LIVE_INFERENCE: "1"
         run: |
           set -euo pipefail
-          docker compose -f compose.yaml up --no-build --pull never --force-recreate -d
+          docker compose up --no-build --pull never --force-recreate -d
           curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL http://127.0.0.1:8080/ >/dev/null
           go test -v -count=1 -timeout=5m -run '^TestOrqlet$' ./tests/e2e
 
@@ -193,8 +199,16 @@ jobs:
           ORQLET_LIVE_CONVERSATION: "1"
         run: |
           set -euo pipefail
-          docker compose -f compose.yaml up --no-build --pull never --force-recreate -d
+          docker compose up --no-build --pull never --force-recreate -d
           curl --retry 30 --retry-all-errors --retry-connrefused --retry-delay 2 --max-time 5 -fsSL http://127.0.0.1:8080/ >/dev/null
+          # Only the live acceptance test inspects native step outputs.
+          base=http://127.0.0.1:8080
+          source .env
+          admin=$(curl -fsS -H 'Content-Type: application/json' \
+            -d "$(jq -nc --arg username "$ORQLET_ADMIN_USERNAME" --arg password "$ORQLET_ADMIN_PASSWORD" '{username:$username,password:$password}')" \
+            "$base/api/v1/auth/login" | jq -er '.token')
+          echo "::add-mask::$admin"
+          export ORQLET_ADMIN_TOKEN="$admin"
           go test -v -count=1 -timeout=15m -run '^TestOrqletConversation$' ./tests/e2e
 
       - name: Report live conversation result
@@ -222,7 +236,7 @@ jobs:
         run: |
           set -euo pipefail
           bundle=$(mktemp -d)
-          cp -r compose.yaml .env.example dags LICENSE "$bundle/"
+          cp -r compose.yaml compose.accounts.yaml config.yaml .env.example dags LICENSE "$bundle/"
           printf 'ORQLET_VERSION=%s\n' "$ORQLET_VERSION" > "$bundle/.env"
           tar -czf "orqlet-$ORQLET_VERSION.tar.gz" -C "$bundle" .
           revision="$DAGU_REF"
@@ -237,4 +251,6 @@ jobs:
 
       - name: Cleanup
         if: always()
-        run: docker compose -f compose.yaml down -v
+        run: |
+          docker compose -f compose.yaml down -v
+          rm -rf .secrets .env

@@ -1,0 +1,8 @@
+services:
+  orqlet:
+    secrets:
+      - second_a2a_key
+
+secrets:
+  second_a2a_key:
+    file: ./.secrets/second_a2a_key

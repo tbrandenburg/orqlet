@@ -189,6 +189,18 @@ func TestOrqlet(t *testing.T) {
 	_, data = send(key, "Original subject again", first.ContextID)
 	assertSession(data, string(first.ID), string(first.ID))
 
+	// The first task ID is both the context and the fixture session ID.
+	if path := os.Getenv("ORQLET_SAVE_CONTEXT"); path != "" {
+		if err := os.WriteFile(path, []byte(first.ContextID), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if original := os.Getenv("ORQLET_RESUME_CONTEXT"); original != "" {
+		resumed, data := send(key, "After rotation", original)
+		assertContext(resumed, data, original)
+		assertSession(data, original, original)
+	}
+
 	// Admit two messages for a previously unseen context before waiting for
 	// either result. Regardless of execution order, only one session is made.
 	newContext := "concurrent-" + string(a2a.NewMessageID())
