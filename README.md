@@ -123,7 +123,7 @@ Independent A2A responsiveness during backend failure requires a separate failur
 
 ## Project status
 
-Early-stage proof of concept: one Linux/amd64 Orqlet container extends the official [Dagu v2.30.1](https://github.com/dagucloud/dagu/releases/tag/v2.30.1) container image with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with OpenCode over ACP (local stdio) and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
+Early-stage proof of concept: one Linux/amd64 Orqlet container extends a source build of upstream [Dagu main](https://github.com/dagucloud/dagu/tree/main) with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with OpenCode over ACP (local stdio) and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
 
 ### Run locally
 
@@ -148,13 +148,25 @@ The listener defaults to localhost. For remote access, set `ORQLET_BIND` and `OR
 
 Browser-based A2A or MCP clients (for example [agentilogue](https://github.com/tbrandenburg/agentilogue)) send an `Origin` header, and cross-origin requests are denied by default. Set `ORQLET_CORS_ORIGINS` to a comma-separated list of exact client origins (for example `http://127.0.0.1:3100`) to allow them; avoid `*`. Non-browser clients are unaffected.
 
-CI tests the image with a deterministic test-only DAG, fresh state and scoped credentials using the official [A2A](https://github.com/a2aproject/a2a-go) and [MCP](https://github.com/modelcontextprotocol/go-sdk) Go SDKs: discovery, tasks, workflow listing and credential scope isolation. CI also invokes the real OpenCode DAG twice over A2A using separate ACP executions; this live smoke is reported separately and is non-blocking because free inference may be unavailable. Test the real workflow locally:
+CI tests the image with a deterministic test-only DAG, fresh state and scoped credentials using the official [A2A](https://github.com/a2aproject/a2a-go) and [MCP](https://github.com/modelcontextprotocol/go-sdk) Go SDKs: discovery, tasks, workflow listing, credential scope isolation, session mapping across runs and simultaneous first messages. A separate live inference smoke and multi-turn ACP acceptance test are reported independently and are non-blocking because free inference may be unavailable. The live acceptance must pass before closing [#19](https://github.com/tbrandenburg/orqlet/issues/19). Test the real workflow locally:
 
 ```sh
 ORQLET_LIVE_INFERENCE=1 ORQLET_API_KEY=your-a2a-key ORQLET_MCP_KEY=your-mcp-key go test -mod=mod -v -count=1 ./tests/e2e
 ```
 
-OpenCode chooses its own default model, with no configured model or provider API key. A fresh unauthenticated deployment depends on upstream free inference availability. Dagu invokes the installed `opencode acp` command over local stdio for each step. OpenCode starts its own private server for the ACP process; no additional network listener is exposed by Orqlet. Session data uses the instance's persistent `XDG_DATA_HOME`; each execution still creates an independent session, including follow-ups that reuse an A2A context ID. ACP session continuation in Dagu is tracked in [dagucloud/dagu#5138](https://github.com/dagucloud/dagu/issues/5138). The native managed OpenCode timeline is not part of this ACP execution path. ACP permission requests are denied by default; this is not a sandbox for the agent's own tools. Dagu v2.30.1 exposes the effective context ID to the workflow as `DAGU_A2A_CONTEXT_ID` and `${context.a2a.context_id}`. The provider-free CI fixture verifies that follow-ups retain this value while starting distinct tasks. Persistent multi-turn OpenCode sessions remain tracked in [#19](https://github.com/tbrandenburg/orqlet/issues/19); session ownership, authenticated subject scoping, and serialization must be established before enabling reuse. OpenCode runs as Dagu's runtime user; no custom tool permissions or agent isolation are configured. Use only trusted prompts in local development. Go is used for tests and the optional host-side TUI.
+OpenCode chooses its own default model, with no configured model or provider API key. A fresh unauthenticated deployment depends on upstream free inference availability. Dagu invokes `opencode acp` over local stdio for each turn. The adapter starts its own private server; no additional network listener is exposed by Orqlet.
+
+For conversation continuation, clients reuse the A2A `contextId` and send a new `messageId` for each message. Every message starts a distinct workflow run. The DAG reads the conversation's ACP session ID with `state.get`, passes it to `harness.run` (an empty ID creates a session, an existing ID loads it), then persists the returned ID using `state.set`. Dagu's `${context.a2a.context_key}` includes the authenticated subject, project, published agent and effective context ID; the client-supplied context ID alone is never the storage namespace. A different subject or a new context gets a new session. The session ID is internal; the A2A artifact contains only the answer.
+
+Dagu state and OpenCode's session data (under `XDG_DATA_HOME`) both persist on the instance's named volume. Conversation history does not depend on originating run retention. The workflow serializes runs with `max_active_runs: 1` for the single-instance PoC; it does not provide per-context parallelism or distributed locking. A failed session load fails the run rather than silently starting a new conversation. The session mapping is saved only after a successful turn, so a failed initial turn or crash before the save can leave an unmapped session. Runs without an authenticated A2A context key (including direct manual starts) fail closed rather than sharing a default conversation.
+
+The upstream contracts are [authenticated A2A context key](https://github.com/dagucloud/dagu/pull/5147), [ACP session continuation](https://github.com/dagucloud/dagu/pull/5148) and [ACP session close](https://github.com/dagucloud/dagu/pull/5160). The native managed OpenCode timeline is not part of this ACP execution path. ACP permission requests are denied by default; this is not a sandbox for the agent's own tools. OpenCode runs as Dagu's runtime user. Use only trusted prompts in local development. Go is used for tests and the optional host-side TUI.
+
+To run the destructive live conversation acceptance against a **disposable** local deployment, provision two different A2A-only/operator service accounts and a test administrator token. This test replaces the container (retaining the volume) and deletes its own first run:
+
+```sh
+ORQLET_LIVE_CONVERSATION=1 ORQLET_API_KEY=your-a2a-key ORQLET_SECOND_API_KEY=other-a2a-key ORQLET_ADMIN_TOKEN=test-admin-token go test -mod=mod -v -count=1 -timeout=15m -run '^TestOrqletConversation$' ./tests/e2e
+```
 
 ### Local TUI
 
@@ -164,7 +176,7 @@ From a source checkout with Go, Docker Compose and [Task](https://taskfile.dev/)
 task
 ```
 
-Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects the Compose files; the default uses the pinned development build and localhost only. Use a local Docker context. To use a released image instead, remove `compose.override.yaml` from the configuration list and set `ORQLET_VERSION` to an available release tag.
+Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects the Compose files; the default uses the upstream-main development build and localhost only. Use a local Docker context. To use a released image instead, remove `compose.override.yaml` from the configuration list and set `ORQLET_VERSION` to an available release tag.
 
 Use arrow keys to select an instance, `n` to spawn (name and unused port, e.g. `builder 8081`), `r` to refresh, `i` to send an A2A message, `k` to enter a scoped A2A key for the session, and `q` to quit. Page Up/Down scrolls the response. Messages are independent; quitting does not stop containers or cancel tasks.
 
@@ -190,9 +202,9 @@ docker compose pull
 docker compose up -d
 ```
 
-Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Source builds require Docker Compose and pull the official Dagu 2.30.1 image by its immutable manifest digest; no upstream source build or build-only Compose service is needed. Only source checkouts include `compose.override.yaml` for builds. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
+Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Source builds require Docker Compose with BuildKit service build contexts (Compose 2.17+) and build upstream Dagu's unmodified Dockerfile as a zero-replica base service. They default to `main` until a released Dagu version includes native ACP continuation and authenticated context keys. To reproduce a known source build, set `DAGU_REF` to its exact commit SHA before building. Only source checkouts include `compose.override.yaml` for builds. CI resolves `main` once per build to a full commit SHA, uses it as the build context, and records it in the image label `io.orqlet.dagu.ref` and job summary. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
 
-The image redistributes the official unmodified Dagu v2.30.1 image under GPL-3.0-or-later, pinned by digest, with the corresponding exact source revision and archive, and OpenCode v2.5.1 under MIT with its license included. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
+The image redistributes unmodified upstream Dagu built from source under GPL-3.0-or-later, with the exact tested source revision and corresponding source archive attached to the release, and OpenCode v2.5.1 under MIT with its license included. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
 
 ## License
 

@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.4
-# Official upstream release, pinned to its attested multi-platform index.
-FROM ghcr.io/dagucloud/dagu:2.30.1@sha256:3efe2346f248c9450bac61e91bc73080a9ef4a7e594b1cd0670cecdd256a3caa
+# Upstream Dagu image built by Compose from the selected source ref.
+FROM dagu-base
 
 # Verified upstream Linux/amd64 release archive, without a package manager.
 RUN set -eux; \

@@ -1,6 +1,9 @@
 description: OpenCode-powered Orqlet main workflow
 
 working_dir: /home/dagu
+# Serialize lookup, ACP prompt and save, including two first messages
+# arriving with the same context before a session has been recorded.
+max_active_runs: 1
 
 harnesses:
   opencode-acp:
@@ -13,13 +16,40 @@ params:
     type: string
 
 outputs:
-  answer: ${reply.outputs.answer}
+  answer: ${steps.reply.outputs.answer}
 
 steps:
+  - id: load_session
+    action: state.get
+    with:
+      scope: custom
+      namespace: "${context.a2a.context_key}"
+      key: session_id
+      default: ""
+    stdout:
+      outputs:
+        fields:
+          session_id:
+            decode: json
+            select: .value
+
   - id: reply
+    depends: [load_session]
     action: harness.run
     with:
       provider: opencode-acp
+      session: "${steps.load_session.outputs.session_id}"
       prompt: "${params.PROMPT}"
+    outputs:
+      - name: session_id
     stdout:
       outputs: answer
+
+  - id: save_session
+    depends: [reply]
+    action: state.set
+    with:
+      scope: custom
+      namespace: "${context.a2a.context_key}"
+      key: session_id
+      value: "${steps.reply.outputs.session_id}"

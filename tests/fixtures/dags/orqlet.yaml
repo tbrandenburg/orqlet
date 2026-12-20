@@ -1,22 +1,58 @@
 description: Dummy Orqlet main workflow
 
+max_active_runs: 1
+
 params:
   - name: PROMPT
     type: string
 
 outputs:
-  answer: ${reply.outputs.answer}
+  answer: ${steps.reply.outputs.answer}
   context_env: ${reply.outputs.context_env}
   context_ref: ${reply.outputs.context_ref}
+  previous_session: ${steps.load_session.outputs.session_id}
+  session_id: ${steps.reply.outputs.session_id}
 
 steps:
+  - id: load_session
+    action: state.get
+    with:
+      scope: custom
+      namespace: "${context.a2a.context_key}"
+      key: session_id
+      default: ""
+    stdout:
+      outputs:
+        fields:
+          session_id:
+            decode: json
+            select: .value
+
   - id: reply
+    depends: [load_session]
     env:
       - CONTEXT_REF=${context.a2a.context_id}
+      - PREVIOUS_SESSION=${steps.load_session.outputs.session_id}
     run: |
+      # Use the first run ID as a simulated agent-issued session ID.
+      session_id="$PREVIOUS_SESSION"
+      if [ -z "$session_id" ]; then
+        session_id="$DAG_RUN_ID"
+      fi
+      printf 'session_id=%s\n' "$session_id" >> "$DAGU_OUTPUT_FILE"
       printf 'answer=Orqlet received: %s\n' "$PROMPT" >> "$DAGU_OUTPUT_FILE"
       printf 'context_env=%s\ncontext_ref=%s\n' "$DAGU_A2A_CONTEXT_ID" "$CONTEXT_REF" >> "$DAGU_OUTPUT_FILE"
     outputs:
       - name: answer
       - name: context_env
       - name: context_ref
+      - name: session_id
+
+  - id: save_session
+    depends: [reply]
+    action: state.set
+    with:
+      scope: custom
+      namespace: "${context.a2a.context_key}"
+      key: session_id
+      value: "${steps.reply.outputs.session_id}"
