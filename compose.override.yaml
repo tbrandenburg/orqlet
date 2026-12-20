@@ -5,7 +5,7 @@ services:
     image: orqlet-dagu-base:dev
     scale: 0
     build:
-      context: https://github.com/dagucloud/dagu.git#${DAGU_REF:-main}
+      context: https://github.com/tbrandenburg/dagu.git#${DAGU_REF:-main}
   orqlet:
     build:
       context: ./container
