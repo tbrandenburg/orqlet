@@ -186,6 +186,12 @@ To run the destructive live conversation acceptance against a **disposable** loc
 ORQLET_LIVE_CONVERSATION=1 ORQLET_API_KEY=your-a2a-key ORQLET_SECOND_API_KEY=other-a2a-key ORQLET_ADMIN_TOKEN=test-admin-token go test -mod=mod -v -count=1 -timeout=15m -run '^TestOrqletConversation$' ./tests/e2e
 ```
 
+### Non-root startup
+
+The image and Compose run as UID/GID 1000:1000 from startup, retaining [Dagu’s Tini entrypoint](https://github.com/dagucloud/dagu/pull/5241). Compose drops all capabilities and disables privilege escalation. The home and ACP working directory remain `/home/dagu`. Only data on the named volume at `/var/lib/dagu`, including OpenCode’s `.local/share`, persists across replacements. Keep DAGs readable and mounted read-only.
+
+Before upgrading, back up existing state and verify that UID/GID 1000:1000 can write the volume and read mounted files. Correct any incompatible ownership offline on the storage host before starting. The entrypoint skips ownership repair, custom init scripts and PUID/PGID handling under a non-root UID. Use an Orqlet image containing the upstream non-root fix with this manifest. Dagu and agent steps still share filesystem permissions.
+
 ### Local TUI
 
 From a source checkout with Go, Docker Compose and [Task](https://taskfile.dev/) installed:

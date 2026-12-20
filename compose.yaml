@@ -3,10 +3,17 @@ name: orqlet
 services:
   orqlet:
     image: ghcr.io/tbrandenburg/orqlet:${ORQLET_VERSION:-dev}
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    working_dir: /home/dagu
     restart: unless-stopped
     ports:
       - "${ORQLET_BIND:-127.0.0.1}:${ORQLET_PORT:-8080}:8080"
     environment:
+      HOME: /home/dagu
+      DAGU_HOME: /var/lib/dagu
       DAGU_HOST: "0.0.0.0"
       DAGU_PORT: "8080"
       DAGU_AUTH_MODE: builtin
