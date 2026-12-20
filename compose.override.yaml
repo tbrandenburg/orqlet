@@ -1,11 +1,18 @@
-# Source builds extend the official Dagu release with pinned OpenCode.
+# Build the upstream main branch until a Dagu release includes native ACP
+# continuation and the authenticated A2A context key. CI resolves the ref to SHA.
 services:
+  dagu-base:
+    image: orqlet-dagu-base:dev
+    scale: 0
+    build:
+      context: https://github.com/dagucloud/dagu.git#${DAGU_REF:-main}
   orqlet:
     build:
       context: ./container
+      additional_contexts:
+        dagu-base: service:dagu-base
       labels:
         org.opencontainers.image.source: https://github.com/tbrandenburg/orqlet
         org.opencontainers.image.version: "${ORQLET_VERSION:-dev}"
-        org.opencontainers.image.base.name: ghcr.io/dagucloud/dagu:2.30.1
-        org.opencontainers.image.base.digest: sha256:3efe2346f248c9450bac61e91bc73080a9ef4a7e594b1cd0670cecdd256a3caa
+        io.orqlet.dagu.ref: "${DAGU_REF:-main}"
         org.opencontainers.image.licenses: GPL-3.0-or-later AND MIT

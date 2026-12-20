@@ -14,9 +14,9 @@ import (
 	"github.com/a2aproject/a2a-go/v2/a2aclient"
 )
 
-// Exercise the real managed OpenCode DAG, not the deterministic fixture.
+// Exercise the real OpenCode ACP DAG, not the deterministic fixture.
 // Opt in only on a disposable deployment: this test recreates the container
-// and deletes a test-created run. It is expected to fail until #19 is fixed.
+// and deletes a test-created run.
 func TestOrqletConversation(t *testing.T) {
 	if os.Getenv("ORQLET_LIVE_CONVERSATION") != "1" {
 		t.Skip("requires live OpenCode inference and the deployment container")
@@ -80,16 +80,16 @@ func TestOrqletConversation(t *testing.T) {
 			t.Fatal("expected output object")
 		}
 		text, ok := data["answer"].(string)
-		if !ok || text == "" {
-			t.Fatal("expected nonempty answer")
+		if !ok || text == "" || len(data) != 1 {
+			t.Fatal("expected nonempty answer as the only public output")
 		}
 		return text
 	}
 	// Use the supported Dagu administration API only in CI to independently
 	// inspect the provider session. A2A callers never receive this credential.
-	request := func(method string, id a2a.TaskID, wantStatus int) *http.Response {
+	request := func(method string, id a2a.TaskID, suffix string, wantStatus int) *http.Response {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, method, base+"/api/v1/dag-runs/orqlet/"+string(id), nil)
+		req, err := http.NewRequestWithContext(ctx, method, base+"/api/v1/dag-runs/orqlet/"+string(id)+suffix, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -106,33 +106,27 @@ func TestOrqletConversation(t *testing.T) {
 	}
 	session := func(task *a2a.Task) string {
 		t.Helper()
-		resp := request(http.MethodGet, task.ID, http.StatusOK)
+		resp := request(http.MethodGet, task.ID, "/steps/reply/outputs", http.StatusOK)
 		defer resp.Body.Close()
 		var details struct {
-			Run struct {
-				Nodes []struct {
-					Step struct {
-						ID   string `json:"id"`
-						Name string `json:"name"`
-					} `json:"step"`
-					AgentSession struct {
-						ID string `json:"sessionId"`
-					} `json:"agentSession"`
-				} `json:"nodes"`
-			} `json:"dagRunDetails"`
+			Outputs []struct {
+				Name      string `json:"name"`
+				Value     string `json:"value"`
+				Truncated bool   `json:"truncated"`
+			} `json:"outputs"`
 		}
 		if err := json.NewDecoder(resp.Body).Decode(&details); err != nil {
 			t.Fatal(err)
 		}
-		for _, n := range details.Run.Nodes {
-			if (n.Step.ID == "reply" || n.Step.Name == "reply") && n.AgentSession.ID != "" {
-				return n.AgentSession.ID
+		for _, output := range details.Outputs {
+			if output.Name == "session_id" && output.Value != "" && !output.Truncated {
+				return output.Value
 			}
 		}
-		t.Fatalf("no managed OpenCode session in task %s", task.ID)
+		t.Fatalf("no ACP session output in task %s", task.ID)
 		return ""
 	}
-	marker := "ORQLET-" + a2a.NewMessageID()
+	marker := "ORQLET-" + string(a2a.NewMessageID())
 	first := await(key, submit(key, "", "Remember this exact code for later: "+marker+". Reply OK only. Do not use any tools."))
 	answer(first)
 	originalSession := session(first)
@@ -140,7 +134,7 @@ func TestOrqletConversation(t *testing.T) {
 	assertRecall := func(task *a2a.Task) {
 		t.Helper()
 		if task.ID == first.ID || task.ContextID != first.ContextID || !strings.Contains(answer(task), marker) || session(task) != originalSession {
-			t.Fatal("follow-up did not recall the first turn in its original native session")
+			t.Fatal("follow-up did not recall the first turn in its original ACP session")
 		}
 	}
 	assertRecall(await(key, submit(key, first.ContextID, recall)))
@@ -178,7 +172,7 @@ func TestOrqletConversation(t *testing.T) {
 	assertRecall(await(key, b))
 
 	// Conversation lifetime must be independent of originating run retention.
-	request(http.MethodDelete, first.ID, http.StatusNoContent).Body.Close()
-	request(http.MethodGet, first.ID, http.StatusNotFound).Body.Close()
+	request(http.MethodDelete, first.ID, "", http.StatusNoContent).Body.Close()
+	request(http.MethodGet, first.ID, "", http.StatusNotFound).Body.Close()
 	assertRecall(await(key, submit(key, first.ContextID, recall)))
 }
