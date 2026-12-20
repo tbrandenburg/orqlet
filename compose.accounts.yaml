@@ -1,0 +1,18 @@
+services:
+  orqlet:
+    configs:
+      - source: accounts
+        target: /var/lib/dagu/config.yaml
+    secrets:
+      - a2a_key
+      - mcp_key
+
+configs:
+  accounts:
+    file: ${ORQLET_CONFIG:-./config.yaml}
+
+secrets:
+  a2a_key:
+    file: ${ORQLET_SECRETS_DIR:-./.secrets}/a2a_key
+  mcp_key:
+    file: ${ORQLET_SECRETS_DIR:-./.secrets}/mcp_key

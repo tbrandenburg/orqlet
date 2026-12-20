@@ -281,3 +281,30 @@ func TestSpawnBlocksSecondSpawnWhileBusy(t *testing.T) {
 		t.Fatal("spawn prompt did not reopen after completion")
 	}
 }
+
+func TestProtocolKeys(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "project")
+	if err := writeProtocolKeys(dir); err != nil {
+		t.Fatal(err)
+	}
+	if err := writeProtocolKeys(dir); err == nil {
+		t.Fatal("reused existing secret directory")
+	}
+	info, err := os.Stat(dir)
+	if err != nil || info.Mode().Perm()&0077 != 0 {
+		t.Fatal("secret directory is not private")
+	}
+	seen := map[string]bool{}
+	for _, name := range []string{"a2a_key", "mcp_key"} {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		key := string(b)
+		raw, err := hex.DecodeString(strings.TrimPrefix(key, "dagu_"))
+		if !strings.HasPrefix(key, "dagu_") || err != nil || len(raw) != 32 || seen[key] {
+			t.Fatal("invalid or duplicate key")
+		}
+		seen[key] = true
+	}
+}

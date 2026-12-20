@@ -142,7 +142,25 @@ All native interfaces share the Orqlet HTTP listener:
 | Agent Card | `http://127.0.0.1:8080/a2a/agents/orqlet/.well-known/agent-card.json` |
 | MCP (Streamable HTTP) | `http://127.0.0.1:8080/mcp` |
 
-Sign in and create scoped service-account keys: A2A-only/operator and MCP-only/viewer. Use native credentials, metadata and tool names unchanged; MCP exposes its native catalog subject to permissions.
+For manual setup, sign in and create separate A2A-only operator and MCP-only viewer keys. For automatic provisioning on a fresh instance, use Dagu's [configuration-managed accounts](https://github.com/dagucloud/dagu/pull/5239). Set initial admin credentials before exposing the listener so nobody else can claim first setup. Run the following once from a source checkout, before starting the instance.
+
+```sh
+(
+  set -eu
+  umask 077
+  mkdir .secrets
+  for name in a2a_key mcp_key; do
+    key=$(openssl rand -hex 32)
+    printf 'dagu_%s\n' "$key" > ".secrets/$name"
+    chmod 0444 ".secrets/$name"
+  done
+)
+docker compose -f compose.yaml -f compose.override.yaml -f compose.accounts.yaml up --build -d
+```
+
+For a release bundle omit `-f compose.override.yaml` and `--build`. Use the same Compose files and secret directory on every recreation. Keep the parent directory private (0700). Compose mounts individual files so a different container UID can read them. Dagu and OpenCode share that UID. Use trusted workloads only. Keep keys outside Git and supply each client only its own key. The account roles apply across all projects.
+
+Dagu reconciles the complete list at startup. To rotate a key, replace its file with a freshly generated value and recreate with `--force-recreate`, keeping the account name and volume. Removing the overlay or an entry deletes managed identities on startup. Renaming or replacing an account changes the subject used for conversation history. Existing UI-created accounts and keys cannot be adopted. Use distinct names and fresh keys, migrate clients, then revoke legacy keys when old conversations are no longer needed. Back up state before migrating. Use the UI to disable or re-enable managed accounts.
 
 The listener defaults to localhost. For remote access, set `ORQLET_BIND` and `ORQLET_URL` (the Agent Card origin), terminate HTTPS at the deployment boundary and restrict UI/REST access there as needed; the shared listener does not isolate interfaces. Never send bearer credentials over untrusted cleartext.
 
@@ -180,7 +198,7 @@ Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects th
 
 Use arrow keys to select an instance, `n` to spawn (name and unused port, e.g. `builder 8081`), `r` to refresh, `i` to send an A2A message, `k` to enter a scoped A2A key for the session, and `q` to quit. Page Up/Down scrolls the response. Messages are independent; quitting does not stop containers or cancel tasks.
 
-Spawn creates a separate Compose project and volume and shares read-only DAGs. It uses both administrator credentials from the resolved Compose environment (`.env` or shell overrides), or generates an individual `orqlet-admin` password if both are empty. Setting only one is an error. Reusing an administrator password is convenient for local development but unique credentials are safer. Each instance still gets its own scoped A2A operator key via Dagu's native API. Existing accounts are unchanged. Keep the ignored `.orqlet-tui/` credential files private. Failed provisioning retains the project and recovery credentials for manual recovery; use `k` to replace a scoped key. Deletion and rotation are manual.
+Spawn creates a separate Compose project and volume and shares read-only DAGs. It uses both administrator credentials from the resolved Compose environment (`.env` or shell overrides), or generates an individual `orqlet-admin` password if both are empty. Setting only one is an error. Reusing an administrator password is convenient for local development but unique credentials are safer. The default TUI configuration includes `compose.accounts.yaml`. Spawn creates unique key files under `.orqlet-tui/<project>/` before launch. The TUI reads the A2A key directly, with legacy JSON fallback and the session-only `k` override. The separate private JSON file retains administrator recovery credentials. If provisioning fails, keep these files for recovery. To recreate an instance, use the same project, port, URL, Compose files and `ORQLET_SECRETS_DIR=.orqlet-tui/<project>`. Only use released images that support managed accounts.
 
 The TUI discovers running local IPv4-published Compose `orqlet` services. Stop an instance with `docker compose -p orqlet-builder down` (retains data). Use a new name rather than bootstrap over existing data. The TUI is not bundled in the container or release.
 
@@ -195,7 +213,7 @@ git tag -a v0.1.0 -m "Orqlet v0.1.0"
 git push origin v0.1.0
 ```
 
-Stable SemVer tags publish only after CI-equivalent verification: the exact tested Linux/amd64 image (`ghcr.io/tbrandenburg/orqlet:v0.1.0`), a GitHub Release with generated notes and upstream source, and a deployment bundle (`orqlet-v0.1.0.tar.gz`) containing Compose, example workflows, `.env.example` and the non-secret version setting. Extract the bundle and optionally add administrator credentials to its `.env`, preserving the version setting:
+Stable SemVer tags publish only after CI-equivalent verification: the exact tested Linux/amd64 image (`ghcr.io/tbrandenburg/orqlet:v0.1.0`), a GitHub Release with generated notes and upstream source, and a deployment bundle (`orqlet-v0.1.0.tar.gz`) containing Compose, the optional account overlay and config, example workflows, `.env.example` and the non-secret version setting. Extract the bundle and optionally add administrator credentials to its `.env`, preserving the version setting:
 
 ```sh
 docker compose pull

@@ -1,0 +1,11 @@
+auth:
+  builtin:
+    service_accounts:
+      - name: orqlet-a2a
+        role: operator
+        allowed_surfaces: [a2a]
+        api_key_file: /run/secrets/a2a_key
+      - name: orqlet-mcp
+        role: viewer
+        allowed_surfaces: [mcp]
+        api_key_file: /run/secrets/mcp_key

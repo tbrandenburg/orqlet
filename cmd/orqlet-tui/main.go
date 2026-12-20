@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net"
 	"net/http"
@@ -53,7 +52,7 @@ func (i instance) url() string {
 type credentials struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
-	APIKey   string `json:"apiKey"`
+	APIKey   string `json:"apiKey,omitempty"`
 }
 
 func credentialPath(name string) string {
@@ -166,38 +165,6 @@ var httpClient = &http.Client{
 	},
 }
 
-func post(ctx context.Context, url, token string, payload any, field string) (string, error) {
-	b, err := json.Marshal(payload)
-	if err != nil {
-		return "", err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(b))
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	res, err := httpClient.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer res.Body.Close()
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return "", fmt.Errorf("%s: %s", url, res.Status)
-	}
-	var data map[string]any
-	if err := json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&data); err != nil {
-		return "", err
-	}
-	value, _ := data[field].(string)
-	if value == "" {
-		return "", fmt.Errorf("missing %s in API response", field)
-	}
-	return value, nil
-}
-
 func waitReady(ctx context.Context, base string) error {
 	for {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/", nil)
@@ -261,6 +228,28 @@ func initialCredentials(username, password string) (credentials, error) {
 	return credentials{Username: "orqlet-admin", Password: hex.EncodeToString(secret[:])}, nil
 }
 
+// Only individual files are mounted. The private parent protects the keys on
+// the host while the container may run under a different numeric UID.
+func writeProtocolKeys(dir string) error {
+	if err := os.Mkdir(dir, 0700); err != nil {
+		return err
+	}
+	for _, name := range []string{"a2a_key", "mcp_key"} {
+		var secret [32]byte
+		if _, err := rand.Read(secret[:]); err != nil {
+			return err
+		}
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte("dagu_"+hex.EncodeToString(secret[:])), 0600); err != nil {
+			return err
+		}
+		if err := os.Chmod(path, 0444); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func spawn(ctx context.Context, cfg config, i instance) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Minute)
 	defer cancel()
@@ -291,6 +280,11 @@ func spawn(ctx context.Context, cfg config, i instance) error {
 		"ORQLET_PORT=" + strconv.Itoa(i.Port),
 		"ORQLET_URL=" + i.url(),
 	}
+	dir, err := filepath.Abs(filepath.Join(stateDir, i.Name))
+	if err != nil {
+		return err
+	}
+	env = append(env, "ORQLET_SECRETS_DIR="+dir, "ORQLET_CONFIG=./config.yaml")
 	c, err := resolveSpawnCredentials(ctx, args, env)
 	if err != nil {
 		return err
@@ -316,6 +310,9 @@ func spawn(ctx context.Context, cfg config, i instance) error {
 		return closeErr
 	}
 
+	if err := writeProtocolKeys(dir); err != nil {
+		return err
+	}
 	args = append(args, "up", "--build", "-d")
 	env = append(env,
 		"ORQLET_ADMIN_USERNAME="+c.Username,
@@ -326,44 +323,20 @@ func spawn(ctx context.Context, cfg config, i instance) error {
 	}
 	ready, stop := context.WithTimeout(ctx, 90*time.Second)
 	defer stop()
-	if err := waitReady(ready, i.url()); err != nil {
-		return err
-	}
-	// Native management API, used only to provision the scoped A2A key.
-	token, err := post(ready, i.url()+"/api/v1/auth/login", "", map[string]string{
-		"username": c.Username, "password": c.Password,
-	}, "token")
-	if err != nil {
-		return err
-	}
-	c.APIKey, err = post(ready, i.url()+"/api/v1/api-keys", token, map[string]any{
-		"name": "tui", "role": "operator", "allowedSurfaces": []string{"a2a"},
-		"attributionClass": "service_account", "serviceAccountName": "tui",
-	}, "key")
-	if err != nil {
-		return err
-	}
-	// Replace atomically; preserve the initial credentials if writing fails.
-	tmp, err := os.CreateTemp(stateDir, ".credentials-")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	err = json.NewEncoder(tmp).Encode(c)
-	closeErr = tmp.Close()
-	if err != nil {
-		return err
-	}
-	if closeErr != nil {
-		return closeErr
-	}
-	return os.Rename(tmp.Name(), path)
+	return waitReady(ready, i.url())
 }
 
 func send(ctx context.Context, i instance, key, prompt string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
+	if key == "" && validName.MatchString(i.Name) {
+		b, err := os.ReadFile(filepath.Join(stateDir, i.Name, "a2a_key"))
+		if err == nil {
+			key = strings.TrimSpace(string(b))
+		}
+	}
 	if key == "" {
+		// Compatibility with instances created before managed accounts.
 		c, err := readCredentials(i.Name)
 		if err == nil {
 			key = c.APIKey
