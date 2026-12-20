@@ -42,13 +42,13 @@ jobs:
       - name: Compile optional TUI
         run: go build -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
 
-      - name: Resolve Dagu main source revision
+      - name: Pin Dagu PR 5346 for this integration run
         run: |
           set -euo pipefail
-          revision=$(git ls-remote --exit-code https://github.com/dagucloud/dagu.git refs/heads/main | cut -f1)
+          revision=608a9d3e49114de9c3a04c7ba85ff477d3067648
           [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
           echo "DAGU_REF=$revision" >> "$GITHUB_ENV"
-          echo "Dagu source: https://github.com/dagucloud/dagu/tree/$revision" >> "$GITHUB_STEP_SUMMARY"
+          echo "Dagu source: https://github.com/tbrandenburg/dagu/tree/$revision" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build Orqlet image
         run: docker compose build dagu-base orqlet
