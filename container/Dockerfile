@@ -13,3 +13,8 @@ RUN set -eux; \
 COPY --chmod=0644 opencode.LICENSE /usr/share/doc/opencode/LICENSE
 
 # Preserve Dagu's upstream entrypoint and command.
+# The upstream account can receive a different UID when the base has UID 1000.
+# Prepare image directories once, before the runtime mounts persistent data.
+RUN mkdir -p /home/dagu /var/lib/dagu && chown 1000:1000 /home/dagu /var/lib/dagu
+ENV HOME=/home/dagu
+USER 1000:1000

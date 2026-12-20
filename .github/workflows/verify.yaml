@@ -100,6 +100,25 @@ jobs:
           echo "COMPOSE_FILE=compose.yaml:compose.accounts.yaml:tests/compose.accounts.yaml" >> "$GITHUB_ENV"
           start_fixture
 
+      - name: Check runtime identity, privileges and storage
+        run: |
+          set -euo pipefail
+          docker compose exec -T orqlet sh -eu <<'EOF'
+          test "$(cat /proc/1/comm)" = tini
+          test "$(id -u):$(id -g)" = 1000:1000
+          grep -Eq '^Uid:[[:space:]]+1000[[:space:]]' /proc/1/status
+          grep -Eq '^NoNewPrivs:[[:space:]]+1$' /proc/1/status
+          grep -Eq '^CapEff:[[:space:]]+0+$' /proc/1/status
+          grep -Eq '^CapBnd:[[:space:]]+0+$' /proc/1/status
+          test "$PWD" = "$HOME"
+          test -w "$HOME"
+          test -w "$DAGU_HOME"
+          test ! -w "$DAGU_DAGS_DIR"
+          mkdir -p "$XDG_DATA_HOME"
+          printf persisted > "$XDG_DATA_HOME/.orqlet-ci"
+          opencode --version
+          EOF
+
       - name: Test native A2A and MCP using official Go SDKs
         env:
           ORQLET_SAVE_CONTEXT: ${{ runner.temp }}/context
@@ -117,6 +136,7 @@ jobs:
 
       - name: Verify the rotated key resumes the original session
         run: |
+          docker compose exec -T orqlet sh -ec 'test "$(cat "$XDG_DATA_HOME/.orqlet-ci")" = persisted && rm "$XDG_DATA_HOME/.orqlet-ci"'
           export ORQLET_RESUME_CONTEXT=$(cat "$RUNNER_TEMP/context")
           test -n "$ORQLET_RESUME_CONTEXT"
           go test -v -count=1 -timeout=3m -run '^TestOrqlet$' ./tests/e2e
