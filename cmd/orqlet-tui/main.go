@@ -401,7 +401,12 @@ func send(ctx context.Context, i instance, key, prompt string) (string, error) {
 			continue
 		}
 		for _, part := range artifact.Parts {
-			if part != nil {
+			if part == nil {
+				continue
+			}
+			if _, ok := part.Content.(a2a.Text); ok {
+				parts = append(parts, part.Text())
+			} else {
 				parts = append(parts, pretty(part.Data()))
 			}
 		}
