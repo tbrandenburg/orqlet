@@ -75,15 +75,11 @@ func TestOrqletConversation(t *testing.T) {
 			len(task.Artifacts[0].Parts) != 1 || task.Artifacts[0].Parts[0] == nil {
 			t.Fatalf("task %s did not complete with one output: %s", task.ID, task.Status.State)
 		}
-		data, ok := task.Artifacts[0].Parts[0].Data().(map[string]any)
-		if !ok {
-			t.Fatal("expected output object")
+		part := task.Artifacts[0].Parts[0]
+		if part.MediaType != "text/plain" || part.Text() == "" {
+			t.Fatal("expected a nonempty text/plain reply")
 		}
-		text, ok := data["answer"].(string)
-		if !ok || text == "" || len(data) != 1 {
-			t.Fatal("expected nonempty answer as the only public output")
-		}
-		return text
+		return part.Text()
 	}
 	// Use the supported Dagu administration API only in CI to independently
 	// inspect the provider session. A2A callers never receive this credential.
