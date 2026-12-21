@@ -111,6 +111,12 @@ func TestOrqlet(t *testing.T) {
 			t.Fatal("expected one output artifact with one part")
 		}
 		part := task.Artifacts[0].Parts[0]
+		if live {
+			if part.MediaType != "text/plain" || !strings.Contains(part.Text(), marker) {
+				t.Fatal("expected the live marker in a text/plain artifact")
+			}
+			return task, nil
+		}
 		data, ok := part.Data().(map[string]any)
 		if !ok {
 			t.Fatal("expected an output object")
@@ -124,18 +130,12 @@ func TestOrqlet(t *testing.T) {
 	}
 
 	first, data := send(key, prompt, "")
+	if live {
+		return
+	}
 	answer, ok := data["answer"].(string)
 	if !ok {
 		t.Fatal("expected a text answer")
-	}
-	if live {
-		if !strings.Contains(answer, marker) {
-			t.Fatalf("live inference did not return the expected marker: %q", answer)
-		}
-		if len(data) != 1 {
-			t.Fatal("production A2A output must contain only answer")
-		}
-		return
 	}
 	if answer != "Orqlet received: "+prompt {
 		t.Fatalf("unexpected output: %q", answer)
