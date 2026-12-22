@@ -7,11 +7,11 @@ is included in the image. Never put secrets there.
 ## Build and publish
 
 Create a repository with a `main` branch, copy `.github/workflows/` and
-`workflows/` from this example, then replace both `<released-ref>` values in
-`.github/workflows/build.yaml` with an immutable tag or commit SHA that
-contains `build-agent.yaml`. The workflow in this checkout cannot be referenced
-as a released workflow until it has been merged and released; use that release
-ref rather than a floating branch or `latest`.
+`workflows/` from this example. The caller pins the reusable workflow to
+immutable Orqlet commit `dc643d017be9d7e729cc973ce3cc4915543f696f`, which
+contains `build-agent.yaml`. After a release is available, you may update the
+ref to that tested release tag or another immutable commit SHA; do not use a
+floating branch or `latest`.
 
 Push a commit. Pull requests validate without registry publication. A non-PR
 run on `main` validates and publishes `ghcr.io/<owner>/<repository>:sha-<full
