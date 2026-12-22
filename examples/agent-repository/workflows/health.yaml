@@ -1,0 +1,8 @@
+description: Run the bundled health script
+outputs:
+  answer: ${steps.check.outputs.answer}
+steps:
+  - id: check
+    run: /bin/bash /opt/orqlet/workflows/scripts/health.sh
+    stdout:
+      outputs: answer

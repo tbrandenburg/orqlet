@@ -1,0 +1,159 @@
+name: Build agent image
+
+on:
+  workflow_call:
+    inputs:
+      publish:
+        description: Publish the validated image from an eligible main-branch run.
+        required: false
+        type: boolean
+        default: false
+    outputs:
+      image:
+        description: Immutable caller image reference (empty for verification-only runs).
+        value: ${{ jobs.build.outputs.image }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    outputs:
+      image: ${{ steps.result.outputs.image }}
+    steps:
+      - name: Check out caller repository
+        uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check caller workflow eligibility
+        id: eligibility
+        shell: bash
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          if [[ "$PUBLISH" == true && ( "$EVENT_NAME" == push || "$EVENT_NAME" == workflow_dispatch ) && "$REF" == refs/heads/main ]]; then
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            if [[ "$PUBLISH" == true ]]; then
+              echo "::notice::Publication is restricted to push or workflow_dispatch on refs/heads/main."
+            fi
+          fi
+
+      - name: Check workflow inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ ! -d workflows ]]; then
+            echo "::error::Missing workflows/. Add Dagu DAG YAML files and workflows/a2a/ publication files."
+            exit 1
+          fi
+          if ! find workflows -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit | grep -q .; then
+            echo "::error::workflows/ must contain at least one top-level Dagu DAG YAML file."
+            exit 1
+          fi
+          if ! find workflows/a2a -maxdepth 1 -type f \( -name '*.yaml' -o -name '*.yml' \) -print -quit 2>/dev/null | grep -q .; then
+            echo "::error::workflows/a2a/ must contain at least one native A2A publication."
+            exit 1
+          fi
+
+      - name: Generate derived-image Dockerfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/Dockerfile.agent" <<'EOF'
+          FROM ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
+          COPY --chown=0:0 . /opt/orqlet/workflows/
+          ENV DAGU_DAGS_DIR=/opt/orqlet/workflows \
+              DAGU_WIKI_DIR=/var/lib/dagu/wiki \
+              DAGU_A2A_DIR=/opt/orqlet/workflows/a2a \
+              DAGU_A2A_ENABLED=true \
+              DAGU_AUTH_MODE=builtin \
+              XDG_DATA_HOME=/var/lib/dagu/.local/share
+          USER 1000:1000
+          EOF
+
+      - name: Build derived image from workflows only
+        env:
+          IMAGE: ghcr.io/${{ github.repository }}
+          REVISION: ${{ github.sha }}
+          SOURCE: https://github.com/${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          owner_repo=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
+          image="$owner_repo:sha-$REVISION"
+          docker pull --platform linux/amd64 ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
+          docker build --platform linux/amd64 \
+            --file "$RUNNER_TEMP/Dockerfile.agent" \
+            --label "org.opencontainers.image.source=$SOURCE" \
+            --label "org.opencontainers.image.revision=$REVISION" \
+            --label "org.opencontainers.image.base.name=ghcr.io/tbrandenburg/orqlet" \
+            --label "org.opencontainers.image.base.version=v0.2.0" \
+            --label "org.opencontainers.image.base.digest=sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048" \
+            --tag "$image" workflows/
+          echo "IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Validate definitions and runtime file permissions
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm -e DAGU_PUBLIC_URL=http://127.0.0.1:8080 \
+            --entrypoint /bin/bash "$IMAGE" -euo pipefail -c '
+            test "$(id -u):$(id -g)" = 1000:1000
+            test -r /opt/orqlet/workflows
+            test ! -w /opt/orqlet/workflows
+            while IFS= read -r -d "" path; do
+              test -r "$path"
+              test ! -w "$path"
+            done < <(find /opt/orqlet/workflows -print0)
+            test -d /var/lib/dagu
+            test -w /var/lib/dagu
+            test "$HOME" = /home/dagu
+            test "$PWD" = /home/dagu
+            test -x /usr/local/bin/dagu
+            dagu validate /opt/orqlet/workflows /opt/orqlet/workflows/a2a
+          '
+          base=ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
+          docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$base" > "$RUNNER_TEMP/base-startup.txt"
+          docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$IMAGE" > "$RUNNER_TEMP/image-startup.txt"
+          if ! diff -u "$RUNNER_TEMP/base-startup.txt" "$RUNNER_TEMP/image-startup.txt"; then
+            echo "::error::Derived image changed the base entrypoint or command."
+            exit 1
+          fi
+          docker image inspect --format 'user={{.Config.User}}' "$IMAGE" | tee "$RUNNER_TEMP/image-config.txt"
+          grep -F 'user=1000:1000' "$RUNNER_TEMP/image-config.txt"
+
+      - name: Publish validated image
+        if: steps.eligibility.outputs.publish == 'true'
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE" 2>&1 | tee "$RUNNER_TEMP/push.log"
+          digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$RUNNER_TEMP/push.log" | tail -n 1)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image_ref="${IMAGE%:*}@$digest"
+          echo "image=$image_ref" >> "$GITHUB_OUTPUT"
+          {
+            echo "## Validated agent image"
+            echo
+            echo "- Image: \`$image_ref\`"
+            echo "- Source: \`$GITHUB_SHA\`"
+            echo "- Base: \`ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048\`"
+            echo "- Platform: \`linux/amd64\`"
+            echo "- Corresponding source: https://github.com/tbrandenburg/orqlet/releases/tag/v0.2.0"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Set reusable workflow output
+        id: result
+        if: always()
+        env:
+          IMAGE: ${{ steps.push.outputs.image }}
+        run: echo "image=$IMAGE" >> "$GITHUB_OUTPUT"

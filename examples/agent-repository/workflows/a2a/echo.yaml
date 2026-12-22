@@ -1,0 +1,4 @@
+dag: echo
+name: Echo
+text_param: TEXT
+text_output: answer

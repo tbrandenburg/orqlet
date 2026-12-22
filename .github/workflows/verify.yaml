@@ -74,6 +74,9 @@ jobs:
             -v "$PWD/dags:/var/lib/dagu/dags:ro" \
             "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" validate /var/lib/dagu/dags/orqlet.yaml
 
+      - name: Test agent image workflow fixtures
+        run: tests/agent-image/validate-fixtures.sh "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION"
+
       - name: Start Orqlet using deployment manifest
         run: |
           set -euo pipefail

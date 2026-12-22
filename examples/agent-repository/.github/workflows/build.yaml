@@ -1,0 +1,26 @@
+name: Build agent
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    if: github.event_name == 'pull_request' || github.ref != 'refs/heads/main'
+    uses: tbrandenburg/orqlet/.github/workflows/build-agent.yaml@cf7794a0ce1eab4375890335b455faac3fc7a4de
+    with:
+      publish: false
+
+  publish:
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      packages: write
+    uses: tbrandenburg/orqlet/.github/workflows/build-agent.yaml@cf7794a0ce1eab4375890335b455faac3fc7a4de
+    with:
+      publish: true
