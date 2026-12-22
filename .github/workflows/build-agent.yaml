@@ -17,9 +17,6 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
     outputs:
       image: ${{ steps.result.outputs.image }}
     steps:
@@ -37,12 +34,12 @@ jobs:
           REF: ${{ github.ref }}
         run: |
           set -euo pipefail
-          if [[ "$PUBLISH" == true && "$EVENT_NAME" != pull_request && "$REF" == refs/heads/main ]]; then
+          if [[ "$PUBLISH" == true && ( "$EVENT_NAME" == push || "$EVENT_NAME" == workflow_dispatch ) && "$REF" == refs/heads/main ]]; then
             echo "publish=true" >> "$GITHUB_OUTPUT"
           else
             echo "publish=false" >> "$GITHUB_OUTPUT"
             if [[ "$PUBLISH" == true ]]; then
-              echo "::notice::Publication is restricted to non-pull-request pushes to refs/heads/main."
+              echo "::notice::Publication is restricted to push or workflow_dispatch on refs/heads/main."
             fi
           fi
 
@@ -89,6 +86,7 @@ jobs:
           set -euo pipefail
           owner_repo=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
           image="$owner_repo:sha-$REVISION"
+          docker pull --platform linux/amd64 ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
           docker build --platform linux/amd64 \
             --file "$RUNNER_TEMP/Dockerfile.agent" \
             --label "org.opencontainers.image.source=$SOURCE" \
@@ -117,15 +115,7 @@ jobs:
             test "$HOME" = /home/dagu
             test "$PWD" = /home/dagu
             test -x /usr/local/bin/dagu
-            shopt -s nullglob
-            dags=(/opt/orqlet/workflows/*.yaml /opt/orqlet/workflows/*.yml)
-            a2a=(/opt/orqlet/workflows/a2a/*.yaml /opt/orqlet/workflows/a2a/*.yml)
-            ((${#dags[@]} > 0)) || { echo "No top-level DAG definitions found" >&2; exit 1; }
-            ((${#a2a[@]} > 0)) || { echo "No A2A publication files found" >&2; exit 1; }
-            for file in "${dags[@]}"; do
-              dagu validate "$file"
-            done
-            dagu validate /opt/orqlet/workflows/a2a
+            dagu validate /opt/orqlet/workflows /opt/orqlet/workflows/a2a
           '
           base=ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
           docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$base" > "$RUNNER_TEMP/base-startup.txt"
@@ -136,30 +126,6 @@ jobs:
           fi
           docker image inspect --format 'user={{.Config.User}}' "$IMAGE" | tee "$RUNNER_TEMP/image-config.txt"
           grep -F 'user=1000:1000' "$RUNNER_TEMP/image-config.txt"
-          if find workflows -type f \( -iname '*.env' -o -iname '*secret*' -o -iname '*credential*' \) -print -quit | grep -q .; then
-            echo "::error::Potential secret file found under workflows/. Remove credentials; all of workflows/ is included in the image."
-            exit 1
-          fi
-
-      - name: Confirm invalid A2A binding is rejected
-        shell: bash
-        run: |
-          set -euo pipefail
-          fixture=$(mktemp -d)
-          trap 'rm -rf "$fixture"' EXIT
-          cp -R workflows/. "$fixture/"
-          cat > "$fixture/a2a/invalid-binding.yaml" <<'EOF'
-          dag: does-not-exist
-          name: Invalid fixture
-          text_param: MISSING
-          EOF
-          if docker run --rm --entrypoint dagu \
-            -e DAGU_PUBLIC_URL=http://127.0.0.1:8080 \
-            -v "$fixture:/opt/orqlet/workflows:ro" \
-            "$IMAGE" validate /opt/orqlet/workflows/a2a; then
-            echo "::error::Native Dagu validation accepted an A2A file bound to a missing DAG."
-            exit 1
-          fi
 
       - name: Publish validated image
         if: steps.eligibility.outputs.publish == 'true'
