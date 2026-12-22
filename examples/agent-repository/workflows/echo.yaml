@@ -1,0 +1,14 @@
+description: Echo a message from an A2A client
+params:
+  - name: TEXT
+    type: string
+outputs:
+  answer: ${steps.echo.outputs.answer}
+steps:
+  - id: echo
+    env:
+      - INPUT: ${params.TEXT}
+    run: |
+      printf '%s\n' "$INPUT"
+    stdout:
+      outputs: answer

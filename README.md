@@ -210,6 +210,15 @@ The TUI discovers running local IPv4-published Compose `orqlet` services. Stop a
 
 ## Versioning and releases
 
+### GitOps-managed agent images
+
+Use the copyable [`examples/agent-repository/`](examples/agent-repository/)
+to build a caller-owned GHCR image from native Dagu workflows and A2A
+publication files. The reusable workflow pins its Orqlet base by digest,
+validates before any eligible main-branch publication, and reports the
+resulting image digest. See its README for deployment, security, upgrade and
+rollback guidance. Publishing a derived image does not deploy a container.
+
 Git tags are the single source of release versions. After CI is green and the PR is merged:
 
 ```sh

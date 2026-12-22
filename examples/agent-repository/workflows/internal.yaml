@@ -1,0 +1,4 @@
+description: Internal workflow that is not published as an A2A agent
+steps:
+  - id: report
+    run: printf 'not published\n'
