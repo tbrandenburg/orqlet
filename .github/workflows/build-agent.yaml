@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           cat > "$RUNNER_TEMP/Dockerfile.agent" <<'EOF'
-          FROM ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
+          FROM ghcr.io/tbrandenburg/orqlet@sha256:589a8f3cab7504061be122144f816dadd536702edaed8d4c900a8f6bdad19709
           COPY --chown=0:0 . /opt/orqlet/workflows/
           ENV DAGU_DAGS_DIR=/opt/orqlet/workflows \
               DAGU_WIKI_DIR=/var/lib/dagu/wiki \
@@ -86,14 +86,14 @@ jobs:
           set -euo pipefail
           owner_repo=$(printf '%s' "$IMAGE" | tr '[:upper:]' '[:lower:]')
           image="$owner_repo:sha-$REVISION"
-          docker pull --platform linux/amd64 ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
+          docker pull --platform linux/amd64 ghcr.io/tbrandenburg/orqlet@sha256:589a8f3cab7504061be122144f816dadd536702edaed8d4c900a8f6bdad19709
           docker build --platform linux/amd64 \
             --file "$RUNNER_TEMP/Dockerfile.agent" \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.revision=$REVISION" \
             --label "org.opencontainers.image.base.name=ghcr.io/tbrandenburg/orqlet" \
-            --label "org.opencontainers.image.base.version=v0.2.0" \
-            --label "org.opencontainers.image.base.digest=sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048" \
+            --label "org.opencontainers.image.base.version=v0.2.2" \
+            --label "org.opencontainers.image.base.digest=sha256:589a8f3cab7504061be122144f816dadd536702edaed8d4c900a8f6bdad19709" \
             --tag "$image" workflows/
           echo "IMAGE=$image" >> "$GITHUB_ENV"
 
@@ -117,7 +117,7 @@ jobs:
             test -x /usr/local/bin/dagu
             dagu validate /opt/orqlet/workflows /opt/orqlet/workflows/a2a
           '
-          base=ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048
+          base=ghcr.io/tbrandenburg/orqlet@sha256:589a8f3cab7504061be122144f816dadd536702edaed8d4c900a8f6bdad19709
           docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$base" > "$RUNNER_TEMP/base-startup.txt"
           docker image inspect --format '{{json .Config.Entrypoint}} {{json .Config.Cmd}}' "$IMAGE" > "$RUNNER_TEMP/image-startup.txt"
           if ! diff -u "$RUNNER_TEMP/base-startup.txt" "$RUNNER_TEMP/image-startup.txt"; then
@@ -146,9 +146,9 @@ jobs:
             echo
             echo "- Image: \`$image_ref\`"
             echo "- Source: \`$GITHUB_SHA\`"
-            echo "- Base: \`ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048\`"
+            echo "- Base: \`ghcr.io/tbrandenburg/orqlet@sha256:589a8f3cab7504061be122144f816dadd536702edaed8d4c900a8f6bdad19709\`"
             echo "- Platform: \`linux/amd64\`"
-            echo "- Corresponding source: https://github.com/tbrandenburg/orqlet/releases/tag/v0.2.0"
+            echo "- Corresponding source: https://github.com/tbrandenburg/orqlet/releases/tag/v0.2.2"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Set reusable workflow output
