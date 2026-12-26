@@ -85,9 +85,9 @@ isolate workflow execution. Keep the listener private or HTTPS-protected,
 restrict keys and host access, and do not run untrusted contributions as
 published images.
 
-This derived image redistributes the unmodified Orqlet `v0.2.0` base
-(`ghcr.io/tbrandenburg/orqlet@sha256:9d93d55478fc9c77018e803bf68d93481013cde67807a456a05e864186fb9048`).
-Review the [base release](https://github.com/tbrandenburg/orqlet/releases/tag/v0.2.0),
+This derived image redistributes the unmodified Orqlet `v0.2.2` base
+(`ghcr.io/tbrandenburg/orqlet@sha256:589a8f3cab7504061be122144f816dadd536702edaed8d4c900a8f6bdad19709`).
+Review the [base release](https://github.com/tbrandenburg/orqlet/releases/tag/v0.2.2),
 its license notices, and corresponding-source obligations before distributing
 derivatives. The upstream Dagu source corresponding to this base is linked
 from that release.
