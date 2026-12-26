@@ -42,11 +42,9 @@ jobs:
       - name: Compile optional TUI
         run: go build -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
 
-      - name: Resolve Dagu main source revision
+      - name: Use pinned Dagu source revision
         run: |
-          set -euo pipefail
-          revision=$(git ls-remote --exit-code https://github.com/dagucloud/dagu.git refs/heads/main | cut -f1)
-          [[ "$revision" =~ ^[0-9a-f]{40}$ ]]
+          revision=65e36fbce3c9f9b8f57a2a3aefd0d98a71818e2d
           echo "DAGU_REF=$revision" >> "$GITHUB_ENV"
           echo "Dagu source: https://github.com/dagucloud/dagu/tree/$revision" >> "$GITHUB_STEP_SUMMARY"
 
