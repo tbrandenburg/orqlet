@@ -71,6 +71,7 @@ jobs:
           docker run --rm --entrypoint /usr/local/bin/dagu \
             -v "$PWD/dags:/var/lib/dagu/dags:ro" \
             "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION" validate /var/lib/dagu/dags/orqlet.yaml
+          tests/opencode-acp-env.sh "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION"
 
       - name: Test agent image workflow fixtures
         run: tests/agent-image/validate-fixtures.sh "ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION"

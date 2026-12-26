@@ -1,0 +1,30 @@
+#!/bin/bash
+set -eu
+
+environment=(
+    "PATH=${PATH:-/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin}"
+    "HOME=${HOME:-/home/dagu}"
+    "XDG_DATA_HOME=${XDG_DATA_HOME:-/var/lib/dagu/.local/share}"
+    "DAGU_HOME=${DAGU_HOME:-/var/lib/dagu}"
+    "DAGU_DAGS_DIR=${DAGU_DAGS_DIR:-/var/lib/dagu/dags}"
+    "DAGU_WIKI_DIR=${DAGU_WIKI_DIR:-/var/lib/dagu/wiki}"
+    DAGU_AUTH_MODE=builtin
+)
+
+for name in \
+    OPENAI_API_KEY OPENAI_BASE_URL OPENAI_ORGANIZATION OPENAI_PROJECT \
+    ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL \
+    GOOGLE_API_KEY GEMINI_API_KEY GOOGLE_APPLICATION_CREDENTIALS \
+    GOOGLE_CLOUD_PROJECT GOOGLE_CLOUD_LOCATION OPENROUTER_API_KEY OLLAMA_HOST \
+    AZURE_OPENAI_API_KEY AZURE_OPENAI_ENDPOINT \
+    AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_PROFILE \
+    AWS_REGION AWS_DEFAULT_REGION HTTP_PROXY HTTPS_PROXY ALL_PROXY NO_PROXY \
+    http_proxy https_proxy all_proxy no_proxy SSL_CERT_FILE SSL_CERT_DIR \
+    CURL_CA_BUNDLE
+do
+    if [[ -v $name ]]; then
+        environment+=("$name=${!name}")
+    fi
+done
+
+exec env -i "${environment[@]}" /usr/local/bin/opencode acp "$@"
