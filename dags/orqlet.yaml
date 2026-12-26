@@ -8,8 +8,7 @@ max_active_runs: 1
 harnesses:
   opencode-acp:
     protocol: acp
-    binary: opencode
-    prefix_args: [acp]
+    binary: /usr/local/bin/opencode-acp
 
 params:
   - name: PROMPT

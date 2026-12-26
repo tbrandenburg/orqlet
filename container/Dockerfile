@@ -11,6 +11,10 @@ RUN set -eux; \
     opencode --version
 
 COPY --chmod=0644 opencode.LICENSE /usr/share/doc/opencode/LICENSE
+COPY --chmod=0755 opencode-acp /usr/local/bin/opencode-acp
+COPY --chmod=0644 AGENTS.md /home/dagu/.config/opencode/AGENTS.md
+COPY --chmod=0644 opencode.json /etc/opencode/opencode.json
+RUN chmod 0755 /home/dagu/.config /home/dagu/.config/opencode /etc/opencode
 
 # Preserve Dagu's upstream entrypoint and command.
 # The upstream account can receive a different UID when the base has UID 1000.
