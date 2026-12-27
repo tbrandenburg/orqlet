@@ -1,18 +1,9 @@
-# Pin the verified upstream Dagu revision for reproducible Docker builds.
-# Override DAGU_REF explicitly to test a different upstream commit.
+# Build the Orqlet additions on the pinned upstream Dagu image.
 services:
-  dagu-base:
-    image: orqlet-dagu-base:dev
-    scale: 0
-    build:
-      context: https://github.com/dagucloud/dagu.git#${DAGU_REF:-65e36fbce3c9f9b8f57a2a3aefd0d98a71818e2d}
   orqlet:
     build:
       context: ./container
-      additional_contexts:
-        dagu-base: service:dagu-base
       labels:
         org.opencontainers.image.source: https://github.com/tbrandenburg/orqlet
         org.opencontainers.image.version: "${ORQLET_VERSION:-dev}"
-        io.orqlet.dagu.ref: "${DAGU_REF:-65e36fbce3c9f9b8f57a2a3aefd0d98a71818e2d}"
         org.opencontainers.image.licenses: GPL-3.0-or-later AND MIT

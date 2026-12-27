@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1.4
-# Upstream Dagu image built by Compose from the selected source ref.
-FROM dagu-base
+# Pin the upstream Dagu release image used by Orqlet.
+FROM ghcr.io/dagucloud/dagu:2.32.0
 
 # Verified upstream Linux/amd64 release archive, without a package manager.
 RUN set -eux; \
