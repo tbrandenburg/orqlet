@@ -42,22 +42,16 @@ jobs:
       - name: Compile optional TUI
         run: go build -o "$RUNNER_TEMP/orqlet-tui" ./cmd/orqlet-tui
 
-      - name: Use pinned Dagu source revision
-        run: |
-          revision=65e36fbce3c9f9b8f57a2a3aefd0d98a71818e2d
-          echo "DAGU_REF=$revision" >> "$GITHUB_ENV"
-          echo "Dagu source: https://github.com/dagucloud/dagu/tree/$revision" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Build Orqlet image
-        run: docker compose build dagu-base orqlet
+        run: docker compose build orqlet
 
-      - name: Verify installed Dagu and source revision
+      - name: Verify installed Dagu version
         run: |
           set -euo pipefail
           image="ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION"
-          revision=$(docker image inspect --format '{{ index .Config.Labels "io.orqlet.dagu.ref" }}' "$image")
-          [[ "$revision" == "$DAGU_REF" ]]
-          docker run --rm --entrypoint /usr/local/bin/dagu "$image" version
+          version=$(docker run --rm --entrypoint /usr/local/bin/dagu "$image" version)
+          printf '%s\n' "$version"
+          grep -Fx '2.32.0' <<< "$version"
 
       - name: Verify installed OpenCode
         run: |
@@ -261,11 +255,9 @@ jobs:
           cp -r compose.yaml compose.accounts.yaml config.yaml .env.example dags LICENSE "$bundle/"
           printf 'ORQLET_VERSION=%s\n' "$ORQLET_VERSION" > "$bundle/.env"
           tar -czf "orqlet-$ORQLET_VERSION.tar.gz" -C "$bundle" .
-          revision="$DAGU_REF"
-          curl -fsSL "https://github.com/dagucloud/dagu/archive/$revision.tar.gz" -o upstream-source.tar.gz
-          gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" upstream-source.tar.gz \
+          gh release create "$ORQLET_VERSION" "orqlet-$ORQLET_VERSION.tar.gz" \
             --verify-tag --generate-notes --title "Orqlet $ORQLET_VERSION" \
-            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Built from unmodified upstream Dagu source (GPL-3.0-or-later) at https://github.com/dagucloud/dagu/tree/$revision with OpenCode v2.5.1 (MIT) from https://github.com/anomalyco/opencode/tree/v2.5.1; Dagu source archive attached."
+            --notes "Linux/amd64 Orqlet image: ghcr.io/tbrandenburg/orqlet:$ORQLET_VERSION. Based on upstream Dagu 2.32.0 (GPL-3.0-or-later) from https://github.com/dagucloud/dagu/releases/tag/v2.32.0 with OpenCode v2.5.1 (MIT) from https://github.com/anomalyco/opencode/tree/v2.5.1."
 
       - name: Container logs
         if: failure()

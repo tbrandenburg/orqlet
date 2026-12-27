@@ -123,7 +123,7 @@ Independent A2A responsiveness during backend failure requires a separate failur
 
 ## Project status
 
-Early-stage proof of concept: one Linux/amd64 Orqlet container extends a source build of upstream [Dagu main](https://github.com/dagucloud/dagu/tree/main) with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with OpenCode over ACP (local stdio) and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
+Early-stage proof of concept: one Linux/amd64 Orqlet container extends upstream [Dagu 2.32.0](https://github.com/dagucloud/dagu/releases/tag/v2.32.0) with [OpenCode v2.5.1](https://github.com/anomalyco/opencode/releases/tag/v2.5.1). Native A2A messages trigger Dagu's built-in `harness.run` action with OpenCode over ACP (local stdio) and return the assistant text as a workflow result; MCP and UI remain native. No custom application server.
 
 ### Run locally
 
@@ -196,13 +196,13 @@ Before upgrading, back up existing state and verify that UID/GID 1000:1000 can w
 
 ### Local TUI
 
-From a source checkout with Go, Docker Compose and [Task](https://taskfile.dev/) installed:
+From a source checkout with Go, Docker and [Task](https://taskfile.dev/) installed:
 
 ```sh
 task
 ```
 
-Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects the Compose files; the default uses the upstream-main development build and localhost only. Use a local Docker context. To use a released image instead, remove `compose.override.yaml` from the configuration list and set `ORQLET_VERSION` to an available release tag.
+Or run `go run -mod=mod ./cmd/orqlet-tui` directly. `orqlet-tui.yaml` selects the Compose files; the default builds Orqlet's additions on the pinned upstream Dagu 2.32.0 image and binds localhost only. Use a local Docker context. To use a released image instead, remove `compose.override.yaml` from the configuration list and set `ORQLET_VERSION` to an available release tag.
 
 Use arrow keys to select an instance, `n` to spawn (name and unused port, e.g. `builder 8081`), `r` to refresh, `i` to send an A2A message, `k` to enter a scoped A2A key for the session, and `q` to quit. Page Up/Down scrolls the response. Messages are independent; quitting does not stop containers or cancel tasks.
 
@@ -237,9 +237,9 @@ docker compose pull
 docker compose up -d
 ```
 
-Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Source builds require Docker Compose with BuildKit service build contexts (Compose 2.17+) and build upstream Dagu's unmodified Dockerfile as a zero-replica base service. Source builds default to pinned Dagu commit `65e36fbce3c9f9b8f57a2a3aefd0d98a71818e2d` (the upstream `main` revision selected on December 26, 2026). Set `DAGU_REF` to a different exact commit SHA to test an upstream update. Only source checkouts include `compose.override.yaml` for builds. CI builds the pinned Dagu commit and records it in the image label `io.orqlet.dagu.ref` and job summary. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
+Released images require no local build; GHCR must allow anonymous pulls or users must authenticate. Source checkouts build Orqlet's additions on the pinned upstream `ghcr.io/dagucloud/dagu:2.32.0` image. CI verifies the installed Dagu version before publishing. The image tag defines Orqlet's release version; upstream protocol metadata is unchanged. No mutable latest alias.
 
-The image redistributes unmodified upstream Dagu built from source under GPL-3.0-or-later, with the exact tested source revision and corresponding source archive attached to the release, and OpenCode v2.5.1 under MIT with its license included. Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
+The image includes upstream Dagu 2.32.0 under GPL-3.0-or-later and OpenCode v2.5.1 under MIT with its license included. Dagu's source is available from the [upstream v2.32.0 release](https://github.com/dagucloud/dagu/releases/tag/v2.32.0). Orqlet's MIT license does not replace upstream licenses; review corresponding-source and third-party notice obligations before distribution.
 
 ## License
 
